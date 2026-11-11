@@ -1,0 +1,127 @@
+from sqlalchemy import Enum, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy.dialects.mysql import INTEGER
+
+from extensions import db
+
+
+def id_type():
+    return Integer().with_variant(INTEGER(unsigned=True), "mysql")
+
+
+class Usuario(db.Model):
+    __tablename__ = "usuarios"
+    __table_args__ = (UniqueConstraint("email", name="uq_usuarios_email"),)
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    nome = db.Column(String(120), nullable=False)
+    email = db.Column(String(254), nullable=False)
+    senha_hash = db.Column(String(255), nullable=False)
+    tipo = db.Column(
+        Enum("aluno", "responsavel", "administrador", name="tipo_usuario"),
+        nullable=False,
+        default="aluno",
+        server_default="aluno",
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class Clube(db.Model):
+    __tablename__ = "clubes"
+    __table_args__ = (Index("idx_clubes_nome", "nome"), Index("idx_clubes_categoria", "categoria"))
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    nome = db.Column(String(120), nullable=False)
+    descricao = db.Column(db.Text, nullable=False)
+    categoria = db.Column(String(80), nullable=False)
+    local = db.Column(String(180), nullable=False)
+    horarios = db.Column(String(180), nullable=False)
+    responsavel_id = db.Column(
+        id_type(),
+        ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_clubes_responsavel"),
+        nullable=False,
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class MembroClube(db.Model):
+    __tablename__ = "membros_clubes"
+    __table_args__ = (Index("idx_membros_clubes_clube", "clube_id"),)
+
+    usuario_id = db.Column(
+        id_type(),
+        ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_membros_clubes_usuario"),
+        primary_key=True,
+    )
+    clube_id = db.Column(
+        id_type(),
+        ForeignKey("clubes.id", ondelete="CASCADE", name="fk_membros_clubes_clube"),
+        primary_key=True,
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class Evento(db.Model):
+    __tablename__ = "eventos"
+    __table_args__ = (
+        Index("idx_eventos_data_hora", "data_hora"),
+        Index("idx_eventos_clube", "clube_id"),
+    )
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    nome = db.Column(String(120), nullable=False)
+    descricao = db.Column(db.Text, nullable=False)
+    data_hora = db.Column(db.DateTime, nullable=False)
+    local = db.Column(String(180), nullable=False)
+    clube_id = db.Column(
+        id_type(), ForeignKey("clubes.id", ondelete="CASCADE", name="fk_eventos_clube"), nullable=False
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class PresencaEvento(db.Model):
+    __tablename__ = "presencas_eventos"
+    __table_args__ = (Index("idx_presencas_eventos_evento", "evento_id"),)
+
+    usuario_id = db.Column(
+        id_type(),
+        ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_presencas_eventos_usuario"),
+        primary_key=True,
+    )
+    evento_id = db.Column(
+        id_type(),
+        ForeignKey("eventos.id", ondelete="CASCADE", name="fk_presencas_eventos_evento"),
+        primary_key=True,
+    )
+    confirmado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class Publicacao(db.Model):
+    __tablename__ = "publicacoes"
+    __table_args__ = (Index("idx_publicacoes_clube", "clube_id"),)
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    conteudo = db.Column(db.Text, nullable=False)
+    autor_id = db.Column(
+        id_type(), ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_publicacoes_autor"), nullable=False
+    )
+    clube_id = db.Column(
+        id_type(), ForeignKey("clubes.id", ondelete="CASCADE", name="fk_publicacoes_clube"), nullable=False
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class Comentario(db.Model):
+    __tablename__ = "comentarios"
+    __table_args__ = (Index("idx_comentarios_publicacao", "publicacao_id"),)
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    conteudo = db.Column(String(1500), nullable=False)
+    autor_id = db.Column(
+        id_type(), ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_comentarios_autor"), nullable=False
+    )
+    publicacao_id = db.Column(
+        id_type(),
+        ForeignKey("publicacoes.id", ondelete="CASCADE", name="fk_comentarios_publicacao"),
+        nullable=False,
+    )
+    criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())

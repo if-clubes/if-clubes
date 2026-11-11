@@ -1,40 +1,46 @@
 # IF Clubes
 
-Aplicação Web em Flask com banco de dados MySQL.
+Aplicação Flask com MySQL para desenvolvimento local e PostgreSQL do Supabase para produção.
 
-## Preparar o ambiente
+## Desenvolvimento local
 
-Abra o Prompt de Comando (`cmd`) na pasta do projeto e crie o ambiente virtual:
+Abra o Prompt de Comando (`cmd`) na pasta do projeto. Crie e ative o ambiente virtual, depois instale as dependências:
 
 ```bat
 python -m venv .venv
-```
-
-Ative o ambiente e instale as dependências:
-
-```cmd
 .venv\Scripts\activate.bat
 python -m pip install -r requirements.txt
 ```
 
-No início de `app.py`, informe sua senha do MySQL n. A conexão está configurada para MySQL local (`localhost`), porta `3306`, usuário `root` e banco `if_clubes`.
+Configure as variáveis locais em `.env`. O padrão usa MySQL local (`localhost`, porta `3306`, usuário `root`, banco `if_clubes`); informe a senha em `DB_PASSWORD`. O `.env` é ignorado pelo Git e não deve ser publicado.
 
-No MySQL Workbench, abra e execute `schema.sql` para criar o banco e suas tabelas. Não compartilhe nem publique o `app.py` com sua senha real.
-
-## Executar
-
-Com o ambiente virtual ativado e na pasta do projeto, rode:
+Para preparar ou atualizar as tabelas do banco selecionado:
 
 ```bat
-flask run
+flask --app app db upgrade
 ```
 
-Se o comando `flask` não for encontrado, use:
+Inicie o servidor local:
 
 ```bat
-python -m flask run
+flask --app app run --debug
 ```
 
-A aplicação ficará disponível em `http://127.0.0.1:5000`. Para verificar a conexão com o banco, abra `http://127.0.0.1:5000/health/db`.
+A aplicação ficará em `http://127.0.0.1:5000`. A rota `/health/db` verifica a conexão com o banco.
 
-O sistema oferece cadastro em `/cadastro`, login em `/login`, clubes em `/clubes`, eventos em `/eventos`, publicações e comentários nas páginas dos clubes e cadastro de eventos em `/eventos/novo` para responsáveis.
+## Supabase e Vercel
+
+Crie o projeto no Supabase e copie a connection string em **Connect**. Para aplicar migrations a partir do seu computador, use a conexão **Direct** (porta `5432`); se a rede não suportar IPv6, use o **Session pooler**. Coloque temporariamente essa URL em `DATABASE_URL` no `.env` local e rode pelo CMD:
+
+```cmd
+flask --app app db upgrade
+```
+
+Esse comando cria as tabelas e registra a migration; ele não copia registros existentes do MySQL. Depois, remova `DATABASE_URL` do `.env` ou restaure sua configuração local.
+
+Na Vercel, importe o repositório e configure antes do deploy:
+
+- `DATABASE_URL`: connection string do Supabase em **Transaction pooler** (porta `6543`).
+- `SECRET_KEY`: gere uma chave no CMD com `python -c "import secrets; print(secrets.token_hex(32))"` e cadastre o resultado diretamente nas variáveis da Vercel.
+
+O app exige SSL para URLs PostgreSQL e usa `NullPool` na Vercel. O entrypoint `app.py` é detectado automaticamente. Os arquivos estáticos ficam em `public/static/` e continuam disponíveis pelos caminhos `/static/...`.

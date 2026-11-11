@@ -4,21 +4,48 @@ from datetime import datetime
 import mysql.connector
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.pool import NullPool
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from config import get_database_uri
+from database import DatabaseConnection
+from extensions import db, migrate
+from models import Comentario, Clube, Evento, MembroClube, PresencaEvento, Publicacao, Usuario
 
-app = Flask(__name__)
-app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or os.urandom(32)
+
+DATABASE_ERRORS = (SQLAlchemyError, mysql.connector.Error)
+INTEGRITY_ERRORS = (IntegrityError, mysql.connector.IntegrityError)
+
+load_dotenv()
+
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
+secret_key = os.getenv("SECRET_KEY")
+if not secret_key and os.getenv("VERCEL") == "1":
+    raise RuntimeError("Configure SECRET_KEY nas variáveis de ambiente da Vercel.")
+app.config["SECRET_KEY"] = secret_key or os.urandom(32)
+app.config["SQLALCHEMY_DATABASE_URI"] = get_database_uri()
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+if os.getenv("VERCEL") == "1":
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"poolclass": NullPool}
+else:
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+db.init_app(app)
+migrate.init_app(app, db)
 
 
 def get_db_connection():
-    return mysql.connector.connect(
-        host="localhost",
-        port=3306,
-        user="root",
-        password="labinfo",
-        database="if_clubes",
-        connection_timeout=3,
+    return DatabaseConnection(db.engine.connect())
+
+
+def is_unique_violation(error):
+    original_error = getattr(error, "orig", error)
+    return (
+        getattr(original_error, "errno", None) == 1062
+        or getattr(original_error, "pgcode", None) == "23505"
+        or getattr(original_error, "sqlstate", None) == "23505"
+        or getattr(original_error, "sqlite_errorname", None)
+        in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY")
     )
 
 
@@ -55,7 +82,7 @@ def login():
                     session["tipo"] = user[4]
                     return redirect(url_for("index"))
                 error_message = "E-mail ou senha incorretos."
-            except mysql.connector.Error:
+            except DATABASE_ERRORS:
                 app.logger.exception("Falha ao autenticar usuário")
                 error_message = "Não foi possível conectar ao banco de dados."
             finally:
@@ -123,7 +150,7 @@ def club_detail(club_id):
             publicacoes=posts,
             comentarios_por_publicacao=comments_by_post,
         )
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao carregar página do clube")
         return "Não foi possível carregar o clube agora.", 503
     finally:
@@ -162,7 +189,7 @@ def create_post(club_id):
         )
         connection.commit()
         return redirect(url_for("club_detail", club_id=club_id))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao criar publicação")
         return "Não foi possível publicar agora.", 503
     finally:
@@ -197,7 +224,7 @@ def create_comment(post_id):
         )
         connection.commit()
         return redirect(url_for("club_detail", club_id=post[0]))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao criar comentário")
         return "Não foi possível comentar agora.", 503
     finally:
@@ -228,12 +255,12 @@ def list_events():
         )
         events = cursor.fetchall()
         return render_template("eventos.html", eventos=events)
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao consultar eventos")
         return render_template(
             "eventos.html",
             eventos=[],
-            error_message="Não foi possível carregar os eventos. Confira se o schema atualizado foi executado no Workbench.",
+            error_message="Não foi possível carregar os eventos. Confira se as migrations foram aplicadas.",
         ), 503
     finally:
         if cursor is not None:
@@ -306,7 +333,7 @@ def create_event():
             local=location,
             clube_selecionado=selected_club,
         ), status_code
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao cadastrar evento")
         return "Não foi possível carregar ou salvar o evento no banco de dados.", 503
     finally:
@@ -336,7 +363,7 @@ def confirm_event_presence(event_id):
         )
         connection.commit()
         return redirect(url_for("list_events"))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao confirmar presença no evento")
         return "Não foi possível confirmar presença agora.", 503
     finally:
@@ -362,7 +389,7 @@ def cancel_event_presence(event_id):
         )
         connection.commit()
         return redirect(url_for("list_events"))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao cancelar presença no evento")
         return "Não foi possível cancelar presença agora.", 503
     finally:
@@ -417,7 +444,7 @@ def list_clubs():
             termo=search_term,
             categoria_selecionada=selected_category,
         )
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao consultar clubes")
         return render_template(
             "clubes.html",
@@ -425,7 +452,7 @@ def list_clubs():
             categorias=[],
             termo=search_term,
             categoria_selecionada=selected_category,
-            error_message="Não foi possível carregar os clubes. Confira se o schema atualizado foi executado no Workbench.",
+            error_message="Não foi possível carregar os clubes. Confira se as migrations foram aplicadas.",
         ), 503
     finally:
         if cursor is not None:
@@ -454,7 +481,7 @@ def join_club(club_id):
         )
         connection.commit()
         return redirect(url_for("list_clubs"))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao participar do clube")
         return "Não foi possível participar do clube agora.", 503
     finally:
@@ -480,7 +507,7 @@ def leave_club(club_id):
         )
         connection.commit()
         return redirect(url_for("list_clubs"))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao sair do clube")
         return "Não foi possível sair do clube agora.", 503
     finally:
@@ -557,7 +584,7 @@ def edit_club(club_id):
             horarios=schedule,
             clube_id=club_id,
         ), 400 if error_message else 200
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao editar clube")
         return "Não foi possível carregar ou salvar o clube.", 503
     finally:
@@ -587,7 +614,7 @@ def delete_club(club_id):
             return "Clube não encontrado.", 404
         connection.commit()
         return redirect(url_for("list_clubs"))
-    except mysql.connector.Error:
+    except DATABASE_ERRORS:
         app.logger.exception("Falha ao excluir clube")
         return "Não foi possível excluir o clube agora.", 503
     finally:
@@ -643,7 +670,7 @@ def create_club():
                 )
                 connection.commit()
                 return redirect(url_for("list_clubs"))
-            except mysql.connector.Error:
+            except DATABASE_ERRORS:
                 app.logger.exception("Falha ao cadastrar clube")
                 error_message = "Não foi possível salvar o clube no banco de dados."
             finally:
@@ -701,13 +728,13 @@ def register_user():
                 name = ""
                 email = ""
                 user_type = "aluno"
-            except mysql.connector.IntegrityError as error:
-                if error.errno == 1062:
+            except INTEGRITY_ERRORS as error:
+                if is_unique_violation(error):
                     error_message = "Este e-mail já está cadastrado."
                 else:
                     app.logger.exception("Falha ao cadastrar usuário")
                     error_message = "Não foi possível concluir o cadastro agora."
-            except mysql.connector.Error:
+            except DATABASE_ERRORS:
                 app.logger.exception("Falha ao cadastrar usuário")
                 error_message = "Não foi possível conectar ao banco de dados."
             finally:
@@ -742,9 +769,9 @@ def database_health():
         cursor.fetchone()
         cursor.close()
         return jsonify(status="ok", database="connected")
-    except mysql.connector.Error:
-        app.logger.exception("Falha ao verificar a conexão com o MySQL")
-        return jsonify(status="error", message="Não foi possível conectar ao MySQL."), 503
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao verificar a conexão com o banco de dados")
+        return jsonify(status="error", message="Não foi possível conectar ao banco de dados."), 503
     finally:
         if connection is not None and connection.is_connected():
             connection.close()

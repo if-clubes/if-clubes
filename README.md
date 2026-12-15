@@ -44,3 +44,13 @@ Na Vercel, importe o repositório e configure antes do deploy:
 - `SECRET_KEY`: gere uma chave no CMD com `python -c "import secrets; print(secrets.token_hex(32))"` e cadastre o resultado diretamente nas variáveis da Vercel.
 
 O app exige SSL para URLs PostgreSQL e usa `NullPool` na Vercel. O entrypoint `app.py` é detectado automaticamente. Os arquivos estáticos ficam em `public/static/` e continuam disponíveis pelos caminhos `/static/...`.
+
+### Promover o primeiro administrador
+
+Crie normalmente uma conta pelo site e, em seguida, execute pelo CMD na pasta do projeto:
+
+```bat
+flask --app app promote-admin seu-email@exemplo.com
+```
+
+Esse comando muda diretamente o perfil no banco e não é acessível pelo cadastro público. Faça login novamente para a sessão reconhecer o perfil de administrador.

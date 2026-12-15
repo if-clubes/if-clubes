@@ -49,6 +49,18 @@ def is_unique_violation(error):
     )
 
 
+def is_admin():
+    return session.get("usuario_id") is not None and session.get("tipo") == "administrador"
+
+
+def require_admin():
+    if not session.get("usuario_id"):
+        return redirect(url_for("login"))
+    if not is_admin():
+        return "Acesso restrito a administradores.", 403
+    return None
+
+
 @app.get("/")
 def index():
     return render_template("index.html")
@@ -521,19 +533,25 @@ def leave_club(club_id):
 def edit_club(club_id):
     if not session.get("usuario_id"):
         return redirect(url_for("login"))
-    if session.get("tipo") != "responsavel":
-        return "Somente responsáveis podem editar clubes.", 403
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem editar clubes.", 403
 
     connection = None
     cursor = None
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT nome, descricao, categoria, local, horarios "
-            "FROM clubes WHERE id = %s AND responsavel_id = %s",
-            (club_id, session["usuario_id"]),
-        )
+        if is_admin():
+            cursor.execute(
+                "SELECT nome, descricao, categoria, local, horarios FROM clubes WHERE id = %s",
+                (club_id,),
+            )
+        else:
+            cursor.execute(
+                "SELECT nome, descricao, categoria, local, horarios "
+                "FROM clubes WHERE id = %s AND responsavel_id = %s",
+                (club_id, session["usuario_id"]),
+            )
         club = cursor.fetchone()
         if club is None:
             return "Clube não encontrado.", 404
@@ -557,22 +575,18 @@ def edit_club(club_id):
             elif not schedule or len(schedule) > 180:
                 error_message = "Informe os horários com até 180 caracteres."
             else:
-                cursor.execute(
-                    "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
-                    "local = %s, horarios = %s "
-                    "WHERE id = %s AND responsavel_id = %s",
-                    (
-                        name,
-                        description,
-                        category,
-                        location,
-                        schedule,
-                        club_id,
-                        session["usuario_id"],
-                    ),
-                )
+                if is_admin():
+                    cursor.execute(
+                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, local = %s, horarios = %s WHERE id = %s",
+                        (name, description, category, location, schedule, club_id),
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, local = %s, horarios = %s WHERE id = %s AND responsavel_id = %s",
+                        (name, description, category, location, schedule, club_id, session["usuario_id"]),
+                    )
                 connection.commit()
-                return redirect(url_for("list_clubs"))
+                return redirect(url_for("list_clubs") if not is_admin() else url_for("admin_dashboard", sucesso="Clube atualizado."))
 
         return render_template(
             "clube_novo.html",
@@ -598,21 +612,26 @@ def edit_club(club_id):
 def delete_club(club_id):
     if not session.get("usuario_id"):
         return redirect(url_for("login"))
-    if session.get("tipo") != "responsavel":
-        return "Somente responsáveis podem excluir clubes.", 403
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem excluir clubes.", 403
 
     connection = None
     cursor = None
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
-        cursor.execute(
-            "DELETE FROM clubes WHERE id = %s AND responsavel_id = %s",
-            (club_id, session["usuario_id"]),
-        )
+        if is_admin():
+            cursor.execute("DELETE FROM clubes WHERE id = %s", (club_id,))
+        else:
+            cursor.execute(
+                "DELETE FROM clubes WHERE id = %s AND responsavel_id = %s",
+                (club_id, session["usuario_id"]),
+            )
         if cursor.rowcount == 0:
             return "Clube não encontrado.", 404
         connection.commit()
+        if is_admin():
+            return redirect(url_for("admin_dashboard", sucesso="Clube excluído."))
         return redirect(url_for("list_clubs"))
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao excluir clube")
@@ -628,8 +647,8 @@ def delete_club(club_id):
 def create_club():
     if not session.get("usuario_id"):
         return redirect(url_for("login"))
-    if session.get("tipo") != "responsavel":
-        return "Somente responsáveis por clubes podem cadastrar clubes.", 403
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem cadastrar clubes.", 403
 
     error_message = None
     name = request.form.get("nome", "").strip()
@@ -637,61 +656,98 @@ def create_club():
     category = request.form.get("categoria", "").strip()
     location = request.form.get("local", "").strip()
     schedule = request.form.get("horarios", "").strip()
+    responsible_id = request.form.get("responsavel_id", "").strip()
 
-    if request.method == "POST":
-        if not name or len(name) > 120:
-            error_message = "Informe um nome com até 120 caracteres."
-        elif not description or len(description) > 5000:
-            error_message = "Informe uma descrição com até 5000 caracteres."
-        elif not category or len(category) > 80:
-            error_message = "Informe uma categoria com até 80 caracteres."
-        elif not location or len(location) > 180:
-            error_message = "Informe um local com até 180 caracteres."
-        elif not schedule or len(schedule) > 180:
-            error_message = "Informe os horários com até 180 caracteres."
+    connection = None
+    cursor = None
+    responsibles = []
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        if is_admin():
+            cursor.execute(
+                "SELECT id, nome FROM usuarios "
+                "WHERE tipo IN ('responsavel', 'administrador') ORDER BY nome"
+            )
+            responsibles = cursor.fetchall()
+            if not responsible_id:
+                responsible_id = str(session["usuario_id"])
         else:
-            connection = None
-            cursor = None
-            try:
-                connection = get_db_connection()
-                cursor = connection.cursor()
-                cursor.execute(
-                    "INSERT INTO clubes "
-                    "(nome, descricao, categoria, local, horarios, responsavel_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (
-                        name,
-                        description,
-                        category,
-                        location,
-                        schedule,
-                        session["usuario_id"],
-                    ),
-                )
-                connection.commit()
-                return redirect(url_for("list_clubs"))
-            except DATABASE_ERRORS:
-                app.logger.exception("Falha ao cadastrar clube")
-                error_message = "Não foi possível salvar o clube no banco de dados."
-            finally:
-                if cursor is not None:
-                    cursor.close()
-                if connection is not None and connection.is_connected():
-                    connection.close()
+            responsible_id = str(session["usuario_id"])
 
-    status_code = 400 if error_message else 200
-    if error_message == "Não foi possível salvar o clube no banco de dados.":
-        status_code = 503
-    return render_template(
-        "clube_novo.html",
-        error_message=error_message,
-        nome=name,
-        descricao=description,
-        categoria=category,
-        local=location,
-        horarios=schedule,
-        clube_id=None,
-    ), status_code
+        if request.method == "POST":
+            if not name or len(name) > 120:
+                error_message = "Informe um nome com até 120 caracteres."
+            elif not description or len(description) > 5000:
+                error_message = "Informe uma descrição com até 5000 caracteres."
+            elif not category or len(category) > 80:
+                error_message = "Informe uma categoria com até 80 caracteres."
+            elif not location or len(location) > 180:
+                error_message = "Informe um local com até 180 caracteres."
+            elif not schedule or len(schedule) > 180:
+                error_message = "Informe os horários com até 180 caracteres."
+            else:
+                cursor.execute(
+                    "SELECT id FROM usuarios "
+                    "WHERE id = %s AND tipo IN ('responsavel', 'administrador')",
+                    (responsible_id,),
+                )
+                if cursor.fetchone() is None:
+                    error_message = "Selecione um responsável válido."
+                else:
+                    cursor.execute(
+                        "INSERT INTO clubes "
+                        "(nome, descricao, categoria, local, horarios, responsavel_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        (
+                            name,
+                            description,
+                            category,
+                            location,
+                            schedule,
+                            responsible_id,
+                        ),
+                    )
+                    connection.commit()
+                    if is_admin():
+                        return redirect(url_for("admin_dashboard", sucesso="Clube criado com sucesso."))
+                    return redirect(url_for("list_clubs"))
+
+        status_code = 400 if error_message else 200
+        if error_message == "Não foi possível salvar o clube no banco de dados.":
+            status_code = 503
+        return render_template(
+            "clube_novo.html",
+            error_message=error_message,
+            nome=name,
+            descricao=description,
+            categoria=category,
+            local=location,
+            horarios=schedule,
+            responsavel_id=responsible_id,
+            responsaveis=responsibles,
+            clube_id=None,
+        ), status_code
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao cadastrar clube")
+        return render_template(
+            "clube_novo.html",
+            error_message="Não foi possível salvar o clube no banco de dados.",
+            nome=name,
+            descricao=description,
+            categoria=category,
+            local=location,
+            horarios=schedule,
+            responsavel_id=responsible_id,
+            responsaveis=responsibles,
+            clube_id=None,
+        ), 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
 
 
 @app.route("/cadastro", methods=["GET", "POST"])
@@ -711,7 +767,7 @@ def register_user():
         elif len(password) < 8:
             error_message = "A senha deve ter pelo menos 8 caracteres."
         elif user_type not in ("aluno", "responsavel"):
-            error_message = "Selecione um tipo de usuário válido."
+            error_message = "Perfil administrativo não pode ser criado pelo cadastro público."
         else:
             connection = None
             cursor = None
@@ -757,6 +813,198 @@ def register_user():
         email=email,
         tipo=user_type,
     ), status_code
+
+
+@app.get("/admin")
+def admin_dashboard():
+    denied = require_admin()
+    if denied:
+        return denied
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id, nome, email, tipo, criado_em "
+            "FROM usuarios ORDER BY nome"
+        )
+        users = cursor.fetchall()
+        cursor.execute(
+            "SELECT clubes.id, clubes.nome, clubes.categoria, clubes.local, clubes.responsavel_id, "
+            "usuarios.nome AS responsavel "
+            "FROM clubes JOIN usuarios ON usuarios.id = clubes.responsavel_id "
+            "ORDER BY clubes.nome"
+        )
+        clubs = cursor.fetchall()
+        return render_template(
+            "admin.html",
+            usuarios=users,
+            clubes=clubs,
+            responsaveis=[
+                user for user in users if user["tipo"] in ("responsavel", "administrador")
+            ],
+            success_message=request.args.get("sucesso"),
+            error_message=request.args.get("erro"),
+        )
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao carregar o painel administrativo")
+        return "Não foi possível carregar o painel administrativo.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.post("/admin/usuarios/<int:user_id>/tipo")
+def admin_update_user_role(user_id):
+    denied = require_admin()
+    if denied:
+        return denied
+
+    new_role = request.form.get("tipo", "").strip()
+    if new_role not in ("aluno", "responsavel", "administrador"):
+        return redirect(url_for("admin_dashboard", erro="Perfil inválido."))
+    if user_id == session.get("usuario_id"):
+        return redirect(url_for("admin_dashboard", erro="Não é possível alterar seu próprio perfil."))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE usuarios SET tipo = %s WHERE id = %s",
+            (new_role, user_id),
+        )
+        if cursor.rowcount == 0:
+            return redirect(url_for("admin_dashboard", erro="Usuário não encontrado."))
+        connection.commit()
+        return redirect(url_for("admin_dashboard", sucesso="Perfil do usuário atualizado."))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao atualizar perfil administrativo")
+        return redirect(url_for("admin_dashboard", erro="Não foi possível atualizar o usuário."))
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.post("/admin/usuarios/<int:user_id>/excluir")
+def admin_delete_user(user_id):
+    denied = require_admin()
+    if denied:
+        return denied
+    if user_id == session.get("usuario_id"):
+        return redirect(url_for("admin_dashboard", erro="Não é possível excluir sua própria conta."))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute("DELETE FROM usuarios WHERE id = %s", (user_id,))
+        if cursor.rowcount == 0:
+            return redirect(url_for("admin_dashboard", erro="Usuário não encontrado."))
+        connection.commit()
+        return redirect(url_for("admin_dashboard", sucesso="Usuário excluído."))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao excluir usuário")
+        return redirect(url_for("admin_dashboard", erro="Não foi possível excluir o usuário."))
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.post("/admin/clubes/<int:club_id>/responsavel")
+def admin_change_club_owner(club_id):
+    denied = require_admin()
+    if denied:
+        return denied
+
+    responsible_id = request.form.get("responsavel_id", "").strip()
+    if not responsible_id:
+        return redirect(url_for("admin_dashboard", erro="Selecione um responsável."))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT id FROM usuarios WHERE id = %s AND tipo IN ('responsavel', 'administrador')",
+            (responsible_id,),
+        )
+        if cursor.fetchone() is None:
+            return redirect(url_for("admin_dashboard", erro="Responsável inválido."))
+        cursor.execute(
+            "UPDATE clubes SET responsavel_id = %s WHERE id = %s",
+            (responsible_id, club_id),
+        )
+        if cursor.rowcount == 0:
+            return redirect(url_for("admin_dashboard", erro="Clube não encontrado."))
+        connection.commit()
+        return redirect(url_for("admin_dashboard", sucesso="Responsável do clube atualizado."))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao alterar responsável do clube")
+        return redirect(url_for("admin_dashboard", erro="Não foi possível alterar o responsável."))
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.post("/admin/clubes/<int:club_id>/excluir")
+def admin_delete_club(club_id):
+    denied = require_admin()
+    if denied:
+        return denied
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute("DELETE FROM clubes WHERE id = %s", (club_id,))
+        if cursor.rowcount == 0:
+            return redirect(url_for("admin_dashboard", erro="Clube não encontrado."))
+        connection.commit()
+        return redirect(url_for("admin_dashboard", sucesso="Clube excluído."))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao excluir clube como administrador")
+        return redirect(url_for("admin_dashboard", erro="Não foi possível excluir o clube."))
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.cli.command("promote-admin")
+@__import__("click").argument("email")
+def promote_admin(email):
+    """Promove uma conta existente a administrador. Use apenas pelo terminal."""
+    connection = get_db_connection()
+    cursor = connection.cursor()
+    try:
+        cursor.execute("UPDATE usuarios SET tipo = 'administrador' WHERE email = %s", (email.strip().lower(),))
+        if cursor.rowcount == 0:
+            print("Usuário não encontrado.")
+            return
+        connection.commit()
+        print("Usuário promovido a administrador.")
+    except DATABASE_ERRORS:
+        print("Não foi possível promover o usuário.")
+    finally:
+        cursor.close()
+        if connection.is_connected():
+            connection.close()
 
 
 @app.get("/health/db")

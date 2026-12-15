@@ -193,6 +193,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .comment-form { margin-top: 16px; }
 .comment-form textarea { min-height: 65px; }
 
+.admin-section { margin-top: 28px; }
+.admin-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.admin-table { width: 100%; border-collapse: collapse; }
+.admin-table th, .admin-table td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.admin-table tr:last-child td { border-bottom: 0; }
+.admin-table th { background: var(--surface-soft); color: var(--ink-500); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+.admin-table td small { display: block; margin-top: 4px; color: var(--ink-500); }
+.admin-table form { margin: 0; }
+.inline-role-form { display: flex; align-items: center; gap: 8px; }
+.inline-role-form select { min-width: 145px; height: 38px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.table-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.muted-text { color: var(--ink-500); font-size: 13px; }
+
 @media (max-width: 900px) {
     .site-header__inner { align-items: flex-start; flex-direction: column; gap: 10px; }
     .main-nav { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
@@ -225,6 +238,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     .form-panel { padding: 19px; }
     .section-heading, .page-heading { align-items: flex-start; flex-direction: column; }
     .site-footer__inner { align-items: flex-start; flex-direction: column; justify-content: center; gap: 2px; padding: 13px 0; }
+}
+
+@media (max-width: 720px) {
+    .admin-table-wrap { border: 0; overflow: visible; background: transparent; }
+    .admin-table, .admin-table tbody, .admin-table tr, .admin-table td { display: block; width: 100%; }
+    .admin-table thead { display: none; }
+    .admin-table tr { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+    .admin-table td { display: grid; grid-template-columns: 105px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--line); }
+    .admin-table td::before { content: attr(data-label); color: var(--ink-500); font-size: 12px; font-weight: 700; }
+    .inline-role-form { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {

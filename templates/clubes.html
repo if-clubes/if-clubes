@@ -5,7 +5,7 @@
 {% block content %}
     <header class="page-heading">
         <div><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>Clubes</h1><p>Encontre um grupo para chamar de seu.</p></div>
-        {% if session.get('tipo') == 'responsavel' %}<a class="button button--green" href="{{ url_for('create_club') }}">Cadastrar clube</a>{% endif %}
+        {% if session.get('tipo') in ('responsavel', 'administrador') %}<a class="button button--green" href="{{ url_for('create_club') }}">Cadastrar clube</a>{% endif %}
     </header>
 
     <form class="filter-bar" action="{{ url_for('list_clubs') }}" method="get">
@@ -34,7 +34,10 @@
                     <p class="club-card__description">{{ clube.descricao }}</p>
                     <p class="club-card__facts"><span>Local: {{ clube.local }}</span><span>Encontros: {{ clube.horarios }}</span><span>Responsável: {{ clube.responsavel }}</span></p>
                     <div class="club-card__actions">
-                        {% if session.get('usuario_id') == clube.responsavel_id %}
+                        {% if session.get('tipo') == 'administrador' %}
+                            <a class="button button--small button--quiet" href="{{ url_for('edit_club', club_id=clube.id) }}">Editar como admin</a>
+                            <form action="{{ url_for('admin_delete_club', club_id=clube.id) }}" method="post" onsubmit="return confirm('Excluir este clube e todos os dados relacionados?')"><button class="button--small button--coral" type="submit">Excluir como admin</button></form>
+                        {% elif session.get('usuario_id') == clube.responsavel_id %}
                             <a class="button button--small button--quiet" href="{{ url_for('edit_club', club_id=clube.id) }}">Editar</a>
                             <form action="{{ url_for('delete_club', club_id=clube.id) }}" method="post" onsubmit="return confirm('Tem certeza de que deseja excluir este clube?')"><button class="button--small button--coral" type="submit">Excluir</button></form>
                         {% endif %}

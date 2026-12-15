@@ -32,8 +32,10 @@
         <div class="quick-grid">
             <a class="quick-link" href="{{ url_for('list_clubs') }}"><span class="quick-link__number">01</span><span class="quick-link__text"><strong>Clubes</strong><small>Conheça os grupos do campus</small></span></a>
             <a class="quick-link" href="{{ url_for('list_events') }}"><span class="quick-link__number">02</span><span class="quick-link__text"><strong>Eventos</strong><small>Veja os próximos encontros</small></span></a>
-            {% if session.get('tipo') == 'responsavel' %}
+            {% if session.get('tipo') in ('responsavel', 'administrador') %}
                 <a class="quick-link" href="{{ url_for('create_club') }}"><span class="quick-link__number">03</span><span class="quick-link__text"><strong>Novo clube</strong><small>Adicione um grupo ao campus</small></span></a>
+            {% endif %}
+            {% if session.get('tipo') == 'responsavel' %}
                 <a class="quick-link" href="{{ url_for('create_event') }}"><span class="quick-link__number">04</span><span class="quick-link__text"><strong>Novo evento</strong><small>Divulgue uma atividade</small></span></a>
             {% endif %}
         </div>

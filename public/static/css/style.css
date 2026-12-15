@@ -157,6 +157,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .form-intro { margin-bottom: 20px; }
 .form-intro p { margin-bottom: 0; color: var(--ink-500); }
 .form-panel { padding: 25px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.account-danger-zone { margin-top: 18px; border-color: #efc6bd; }
+.account-danger-zone h2 { color: var(--danger); }
+.account-delete-confirm { display: flex; align-items: flex-start; gap: 9px; color: var(--ink-700); font-size: 14px; }
+.account-delete-confirm input { width: auto; min-height: auto; margin-top: 4px; }
 .form-stack { display: grid; gap: 16px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .field { min-width: 0; display: grid; gap: 6px; }

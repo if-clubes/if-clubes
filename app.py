@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime
 
 import mysql.connector
@@ -69,6 +70,11 @@ def index():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error_message = None
+    success_message = (
+        "Sua conta foi excluída com sucesso."
+        if request.args.get("conta_excluida") == "1"
+        else None
+    )
     email = request.form.get("email", "").strip().lower()
 
     if request.method == "POST":
@@ -108,13 +114,167 @@ def login():
         status_code = 401
     if error_message == "Não foi possível conectar ao banco de dados.":
         status_code = 503
-    return render_template("login.html", error_message=error_message, email=email), status_code
+    return render_template(
+        "login.html",
+        error_message=error_message,
+        success_message=success_message,
+        email=email,
+    ), status_code
 
 
 @app.post("/logout")
 def logout():
     session.clear()
     return redirect(url_for("index"))
+
+
+@app.route("/perfil", methods=["GET", "POST"])
+def user_profile():
+    user_id = session.get("usuario_id")
+    if not user_id:
+        return redirect(url_for("login"))
+
+    is_post = request.method == "POST"
+    name = request.form.get("nome", "").strip() if is_post else ""
+    email = request.form.get("email", "").strip().lower() if is_post else ""
+    current_password = request.form.get("senha_atual", "") if is_post else ""
+    new_password = request.form.get("nova_senha", "") if is_post else ""
+    delete_errors = {
+        "senha": "A senha atual está incorreta.",
+        "confirmacao": "Confirme que deseja excluir sua conta.",
+    }
+    error_message = None if is_post else delete_errors.get(request.args.get("erro"))
+    status_code = 200
+    user = None
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT id, nome, email, senha_hash, tipo FROM usuarios WHERE id = %s",
+            (user_id,),
+        )
+        user = cursor.fetchone()
+        if user is None:
+            session.clear()
+            return redirect(url_for("login"))
+
+        if is_post:
+            if not name or len(name) > 120:
+                error_message = "Informe um nome com até 120 caracteres."
+            elif len(email) > 254 or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is None:
+                error_message = "Informe um e-mail válido."
+            elif new_password and len(new_password) < 8:
+                error_message = "A nova senha deve ter pelo menos 8 caracteres."
+            elif new_password and (
+                not current_password or not check_password_hash(user[3], current_password)
+            ):
+                error_message = "A senha atual está incorreta."
+
+            if error_message is None:
+                cursor.execute(
+                    "SELECT id FROM usuarios WHERE email = %s AND id <> %s",
+                    (email, user_id),
+                )
+                if cursor.fetchone() is not None:
+                    error_message = "Este e-mail já está cadastrado."
+                    status_code = 409
+                elif new_password:
+                    cursor.execute(
+                        "UPDATE usuarios SET nome = %s, email = %s, senha_hash = %s "
+                        "WHERE id = %s",
+                        (name, email, generate_password_hash(new_password), user_id),
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE usuarios SET nome = %s, email = %s WHERE id = %s",
+                        (name, email, user_id),
+                    )
+
+                if error_message is None:
+                    connection.commit()
+                    session["nome"] = name
+                    session["perfil_atualizado"] = True
+                    return redirect(url_for("user_profile"))
+        else:
+            name = user[1]
+            email = user[2]
+    except INTEGRITY_ERRORS:
+        if is_unique_violation(error):
+            error_message = "Este e-mail já está cadastrado."
+            status_code = 409
+        else:
+            app.logger.exception("Falha ao atualizar perfil do usuário")
+            error_message = "Não foi possível atualizar seu perfil agora."
+            status_code = 503
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao carregar ou atualizar perfil do usuário")
+        error_message = "Não foi possível carregar ou atualizar seu perfil agora."
+        status_code = 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+    if is_post and error_message and status_code == 200:
+        status_code = 400
+
+    role_labels = {
+        "aluno": "Aluno",
+        "responsavel": "Responsável por clube",
+        "administrador": "Administrador",
+    }
+    role = user[4] if user is not None else session.get("tipo")
+    success_message = session.pop("perfil_atualizado", False)
+    return render_template(
+        "perfil.html",
+        error_message=error_message,
+        success_message=success_message,
+        nome=name,
+        email=email,
+        tipo_label=role_labels.get(role, "Não informado"),
+    ), status_code
+
+
+@app.post("/perfil/excluir")
+def delete_own_account():
+    user_id = session.get("usuario_id")
+    if not user_id:
+        return redirect(url_for("login"))
+    if request.form.get("confirmar_exclusao") != "sim":
+        return redirect(url_for("user_profile", erro="confirmacao"))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT senha_hash FROM usuarios WHERE id = %s",
+            (user_id,),
+        )
+        user = cursor.fetchone()
+        if user is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if not check_password_hash(user[0], request.form.get("senha_confirmacao", "")):
+            return redirect(url_for("user_profile", erro="senha"))
+
+        cursor.execute("DELETE FROM usuarios WHERE id = %s", (user_id,))
+        connection.commit()
+        session.clear()
+        return redirect(url_for("login", conta_excluida="1"))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao excluir conta do usuário")
+        return "Não foi possível excluir sua conta agora.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
 
 
 @app.get("/clubes/<int:club_id>")
@@ -135,6 +295,14 @@ def club_detail(club_id):
         club = cursor.fetchone()
         if club is None:
             return "Clube não encontrado.", 404
+
+        user_is_member = False
+        if session.get("usuario_id"):
+            cursor.execute(
+                "SELECT 1 FROM membros_clubes WHERE clube_id = %s AND usuario_id = %s",
+                (club_id, session["usuario_id"]),
+            )
+            user_is_member = cursor.fetchone() is not None
 
         cursor.execute(
             "SELECT publicacoes.id, publicacoes.conteudo, publicacoes.criado_em, "
@@ -161,6 +329,7 @@ def club_detail(club_id):
             clube=club,
             publicacoes=posts,
             comentarios_por_publicacao=comments_by_post,
+            usuario_participa=user_is_member,
         )
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao carregar página do clube")
@@ -225,17 +394,30 @@ def create_comment(post_id):
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
-        cursor.execute("SELECT clube_id FROM publicacoes WHERE id = %s", (post_id,))
+        cursor.execute(
+            "SELECT publicacoes.clube_id, clubes.responsavel_id "
+            "FROM publicacoes JOIN clubes ON clubes.id = publicacoes.clube_id "
+            "WHERE publicacoes.id = %s",
+            (post_id,),
+        )
         post = cursor.fetchone()
         if post is None:
             return "Publicação não encontrada.", 404
+        club_id, responsible_id = post
+        if session["usuario_id"] != responsible_id:
+            cursor.execute(
+                "SELECT 1 FROM membros_clubes WHERE clube_id = %s AND usuario_id = %s",
+                (club_id, session["usuario_id"]),
+            )
+            if cursor.fetchone() is None:
+                return "Somente participantes do clube podem comentar.", 403
         cursor.execute(
             "INSERT INTO comentarios (conteudo, autor_id, publicacao_id) "
             "VALUES (%s, %s, %s)",
             (content, session["usuario_id"], post_id),
         )
         connection.commit()
-        return redirect(url_for("club_detail", club_id=post[0]))
+        return redirect(url_for("club_detail", club_id=club_id))
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao criar comentário")
         return "Não foi possível comentar agora.", 503

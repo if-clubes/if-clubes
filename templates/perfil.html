@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}Meu perfil | IF Clubes{% endblock %}
+
+{% block content %}
+    <section class="form-layout">
+        <div class="form-intro">
+            <span class="eyebrow">MINHA CONTA</span>
+            <h1>Meu perfil</h1>
+            <p>Consulte e atualize seus dados pessoais.</p>
+        </div>
+        <div class="form-panel">
+            {% if error_message and not request.args.get('erro') %}<p class="alert" role="alert">{{ error_message }}</p>{% endif %}
+            {% if success_message %}<p class="alert alert--success" role="status">Perfil atualizado com sucesso.</p>{% endif %}
+            <form class="form-stack" action="{{ url_for('user_profile') }}" method="post">
+                <div class="field">
+                    <label for="nome">Nome</label>
+                    <input id="nome" name="nome" type="text" maxlength="120" value="{{ nome }}" autocomplete="name" required>
+                </div>
+                <div class="field">
+                    <label for="email">E-mail</label>
+                    <input id="email" name="email" type="email" maxlength="254" value="{{ email }}" autocomplete="email" required>
+                </div>
+                <div class="field">
+                    <label for="tipo">Perfil da conta</label>
+                    <input id="tipo" type="text" value="{{ tipo_label }}" readonly>
+                </div>
+                <div class="field">
+                    <label for="senha_atual">Senha atual <span class="form-footnote">(necessária para trocar a senha)</span></label>
+                    <input id="senha_atual" name="senha_atual" type="password" autocomplete="current-password">
+                </div>
+                <div class="field">
+                    <label for="nova_senha">Nova senha <span class="form-footnote">(deixe vazia para manter a atual)</span></label>
+                    <input id="nova_senha" name="nova_senha" type="password" minlength="8" autocomplete="new-password">
+                </div>
+                <button type="submit">Salvar alterações</button>
+            </form>
+        </div>
+        <section class="form-panel account-danger-zone" aria-labelledby="delete-account-title">
+            <h2 id="delete-account-title">Excluir conta</h2>
+            <p>A exclusão é permanente. Seus clubes sob responsabilidade, publicações, comentários, participações e dados relacionados também serão removidos.</p>
+            {% if error_message and request.args.get('erro') %}<p class="alert" role="alert">{{ error_message }}</p>{% endif %}
+            <form class="form-stack" action="{{ url_for('delete_own_account') }}" method="post">
+                <div class="field">
+                    <label for="senha_confirmacao">Confirme sua senha atual</label>
+                    <input id="senha_confirmacao" name="senha_confirmacao" type="password" autocomplete="current-password" required>
+                </div>
+                <label class="account-delete-confirm">
+                    <input name="confirmar_exclusao" type="checkbox" value="sim" required>
+                    Entendo que esta ação excluirá minha conta e os dados relacionados.
+                </label>
+                <button class="button--coral" type="submit">Excluir minha conta</button>
+            </form>
+        </section>
+    </section>
+{% endblock %}

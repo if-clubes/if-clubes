@@ -21,12 +21,7 @@
                 <a class="main-nav__link {% if request.endpoint in ['list_clubs', 'club_detail', 'create_club', 'edit_club'] %}is-active{% endif %}" href="{{ url_for('list_clubs') }}">Clubes</a>
                 <a class="main-nav__link {% if request.endpoint in ['list_events', 'create_event'] %}is-active{% endif %}" href="{{ url_for('list_events') }}">Eventos</a>
                 {% if session.get('usuario_id') %}
-                    {% if session.get('tipo') in ('responsavel', 'administrador') %}
-                        <a class="main-nav__link main-nav__link--subtle" href="{{ url_for('create_club') }}">Novo clube</a>
-                    {% endif %}
-                    {% if session.get('tipo') == 'responsavel' %}
-                        <a class="main-nav__link main-nav__link--subtle" href="{{ url_for('create_event') }}">Novo evento</a>
-                    {% endif %}
+                    <a class="main-nav__link {% if request.endpoint == 'user_profile' %}is-active{% endif %}" href="{{ url_for('user_profile') }}">Meu perfil</a>
                     {% if session.get('tipo') == 'administrador' %}
                         <a class="user-chip" href="{{ url_for('admin_dashboard') }}" title="Abrir painel administrativo"><span class="user-chip__dot"></span>{{ session.get('nome') }}</a>
                     {% else %}

@@ -36,12 +36,14 @@
                             <li class="comment-item"><p>{{ comentario.conteudo }}</p><span class="comment-meta">{{ comentario.autor }} · {{ comentario.criado_em.strftime('%d/%m/%Y %H:%M') }}</span></li>
                         {% else %}<li class="comment-meta">Sem comentários ainda.</li>{% endfor %}
                     </ul>
-                    {% if session.get('usuario_id') %}
+                    {% if session.get('usuario_id') and (usuario_participa or session.get('usuario_id') == clube.responsavel_id) %}
                         <form class="comment-form" action="{{ url_for('create_comment', post_id=publicacao.id) }}" method="post">
                             <label for="comentario-{{ publicacao.id }}">Adicionar comentário</label>
                             <textarea id="comentario-{{ publicacao.id }}" name="conteudo" maxlength="1500" required placeholder="Escreva um comentário..."></textarea>
                             <button class="button--small" type="submit">Comentar</button>
                         </form>
+                    {% elif session.get('usuario_id') %}
+                        <p class="form-footnote">Participe do clube para comentar.</p>
                     {% else %}<p class="form-footnote"><a href="{{ url_for('login') }}">Entre para comentar</a></p>{% endif %}
                 </article>
             {% endfor %}

@@ -19,6 +19,20 @@
                     <h2>{{ evento.nome }}</h2>
                     <p class="event-card__description">{{ evento.descricao }}</p>
                     <p class="event-card__facts"><span>Organização: {{ evento.organizacao }}</span><span>Horário: {{ evento.data_hora.strftime('%H:%M') }}</span><span>Local: {{ evento.local }}</span></p>
+                    {% if evento.pode_ver_confirmados %}
+                        <section class="event-presences" aria-label="Pessoas que confirmaram presença">
+                            <h3>Confirmaram presença ({{ evento.total_confirmados }})</h3>
+                            {% if evento.confirmados %}
+                                <ul>
+                                    {% for participante in evento.confirmados %}
+                                        <li><strong>{{ participante.nome }}</strong><span>{{ participante.email }}</span></li>
+                                    {% endfor %}
+                                </ul>
+                            {% else %}
+                                <p>Ninguém confirmou presença ainda.</p>
+                            {% endif %}
+                        </section>
+                    {% endif %}
                     <div class="event-card__actions">
                         {% if session.get('tipo') == 'administrador' or session.get('usuario_id') == evento.responsavel_id %}
                             <a class="button button--small button--quiet" href="{{ url_for('edit_event', event_id=evento.id) }}">Editar evento</a>

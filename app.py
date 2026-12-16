@@ -187,6 +187,30 @@ def is_club_responsible(cursor, club_id):
     return cursor.fetchone() is not None
 
 
+def is_event_responsible(cursor, event_id):
+    if is_admin():
+        return True
+    user_id = session.get("usuario_id")
+    if not user_id:
+        return False
+    cursor.execute(
+        "SELECT responsavel_id, clube_id FROM eventos WHERE id = %s",
+        (event_id,),
+    )
+    event = cursor.fetchone()
+    if event is None:
+        return False
+    if isinstance(event, dict):
+        responsible_id = event["responsavel_id"]
+        club_id = event["clube_id"]
+    else:
+        responsible_id = event[0]
+        club_id = event[1]
+    if user_id == responsible_id:
+        return True
+    return club_id is not None and is_club_responsible(cursor, club_id)
+
+
 def require_admin():
     if not session.get("usuario_id"):
         return redirect(url_for("login"))
@@ -624,7 +648,7 @@ def list_events():
         cursor.execute(
             "SELECT eventos.id, eventos.nome, eventos.descricao, eventos.data_hora, "
             "eventos.local, COALESCE(eventos.organizacao, clubes.nome) AS organizacao, "
-            "eventos.responsavel_id, "
+            "eventos.responsavel_id, eventos.clube_id, "
             "(SELECT COUNT(*) FROM presencas_eventos "
             "WHERE presencas_eventos.evento_id = eventos.id) AS total_confirmados, "
             "EXISTS (SELECT 1 FROM presencas_eventos "
@@ -635,6 +659,19 @@ def list_events():
             (session.get("usuario_id", 0),),
         )
         events = cursor.fetchall()
+        for event in events:
+            event["pode_ver_confirmados"] = is_event_responsible(cursor, event["id"])
+            event["confirmados"] = []
+            if event["pode_ver_confirmados"]:
+                cursor.execute(
+                    "SELECT usuarios.id, usuarios.nome, usuarios.email "
+                    "FROM presencas_eventos "
+                    "JOIN usuarios ON usuarios.id = presencas_eventos.usuario_id "
+                    "WHERE presencas_eventos.evento_id = %s "
+                    "ORDER BY usuarios.nome",
+                    (event["id"],),
+                )
+                event["confirmados"] = cursor.fetchall()
         return render_template("eventos.html", eventos=events)
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao consultar eventos")
@@ -675,8 +712,14 @@ def create_event():
             cursor.execute("SELECT id, nome FROM clubes ORDER BY nome")
         else:
             cursor.execute(
-                "SELECT id, nome FROM clubes WHERE responsavel_id = %s ORDER BY nome",
-                (session["usuario_id"],),
+                "SELECT id, nome FROM clubes "
+                "WHERE responsavel_id = %s "
+                "OR EXISTS ("
+                "SELECT 1 FROM responsaveis_clubes "
+                "WHERE responsaveis_clubes.clube_id = clubes.id "
+                "AND responsaveis_clubes.usuario_id = %s"
+                ") ORDER BY nome",
+                (session["usuario_id"], session["usuario_id"]),
             )
         clubes = cursor.fetchall()
         owned_club_ids = {str(club["id"]) for club in clubes}
@@ -774,20 +817,28 @@ def edit_event(event_id):
             )
         else:
             cursor.execute(
-                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id "
-                "FROM eventos WHERE id = %s AND responsavel_id = %s",
-                (event_id, session["usuario_id"]),
+                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id, responsavel_id "
+                "FROM eventos WHERE id = %s",
+                (event_id,),
             )
         event = cursor.fetchone()
         if event is None:
             return "Evento não encontrado.", 404
+        if not is_admin() and not is_event_responsible(cursor, event_id):
+            return "Você não pode editar eventos de outro responsável.", 403
 
         if is_admin():
             cursor.execute("SELECT id, nome FROM clubes ORDER BY nome")
         else:
             cursor.execute(
-                "SELECT id, nome FROM clubes WHERE responsavel_id = %s ORDER BY nome",
-                (session["usuario_id"],),
+                "SELECT id, nome FROM clubes "
+                "WHERE responsavel_id = %s "
+                "OR EXISTS ("
+                "SELECT 1 FROM responsaveis_clubes "
+                "WHERE responsaveis_clubes.clube_id = clubes.id "
+                "AND responsaveis_clubes.usuario_id = %s"
+                ") ORDER BY nome",
+                (session["usuario_id"], session["usuario_id"]),
             )
         clubs = cursor.fetchall()
 

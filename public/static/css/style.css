@@ -149,6 +149,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .tag--coral { background: #faeee9; color: #934c3d; }
 .tag--gold { background: #fbf3dc; color: #755818; }
 .club-card__facts, .event-card__facts { display: grid; gap: 5px; margin: 0; color: var(--ink-500); font-size: 13px; }
+.event-presences { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.event-presences h3 { margin: 0 0 8px; font-size: 14px; }
+.event-presences ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.event-presences li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.event-presences li span { color: var(--ink-500); }
+.event-presences p { margin: 0; color: var(--ink-500); font-size: 13px; }
 .club-card__actions, .event-card__actions, .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: auto; padding-top: 9px; }
 .club-card__actions form, .event-card__actions form { margin: 0; }
 .empty-state, .alert { padding: 15px 17px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-700); }

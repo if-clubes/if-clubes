@@ -51,6 +51,68 @@ class FakeConnection:
         pass
 
 
+class PresenceCursor:
+    def __init__(self, responsible_id, current_user_id):
+        self.responsible_id = responsible_id
+        self.current_user_id = current_user_id
+        self.result = None
+
+    def execute(self, statement, parameters=()):
+        normalized = " ".join(statement.lower().split())
+        if "select eventos.id, eventos.nome" in normalized:
+            self.result = [{
+                "id": 4,
+                "nome": "Feira",
+                "descricao": "Descrição",
+                "data_hora": __import__("datetime").datetime(2027, 1, 1, 14, 0),
+                "local": "Auditório",
+                "organizacao": "IFRN",
+                "responsavel_id": self.responsible_id,
+                "clube_id": None,
+                "total_confirmados": 1,
+                "usuario_confirmou": False,
+            }]
+        elif normalized.startswith("select responsavel_id, clube_id from eventos"):
+            self.result = (self.responsible_id, None)
+        elif "from presencas_eventos join usuarios" in normalized:
+            self.result = [{
+                "id": 7,
+                "nome": "Ana Participante",
+                "email": "ana@example.com",
+            }]
+        else:
+            raise AssertionError(f"Unexpected query: {statement}")
+
+    def fetchall(self):
+        result = self.result
+        self.result = None
+        return result or []
+
+    def fetchone(self):
+        result = self.result
+        self.result = None
+        if isinstance(result, list):
+            return result[0] if result else None
+        return result
+
+    def close(self):
+        pass
+
+
+class PresenceConnection:
+    def __init__(self, responsible_id, current_user_id):
+        self.fake_cursor = PresenceCursor(responsible_id, current_user_id)
+
+    def cursor(self, dictionary=False):
+        return self.fake_cursor
+
+    def is_connected(self):
+        return True
+
+    def close(self):
+        pass
+
+
 class EventDeletionPermissionTests(unittest.TestCase):
     def setUp(self):
         app_module.app.config["TESTING"] = True
@@ -100,6 +162,39 @@ class EventDeletionPermissionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(connection.fake_cursor.deleted)
         self.assertFalse(connection.committed)
+
+
+class EventPresenceListTests(unittest.TestCase):
+    def setUp(self):
+        app_module.app.config["TESTING"] = True
+        self.client = app_module.app.test_client()
+
+    def test_event_responsible_sees_confirmed_participants(self):
+        with self.client.session_transaction() as session:
+            session["usuario_id"] = 7
+            session["tipo"] = "responsavel"
+
+        connection = PresenceConnection(responsible_id=7, current_user_id=7)
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.get("/eventos")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Confirmaram presença (1)".encode("utf-8"), response.data)
+        self.assertIn(b"Ana Participante", response.data)
+        self.assertIn(b"ana@example.com", response.data)
+
+    def test_other_responsavel_cannot_see_confirmed_participants(self):
+        with self.client.session_transaction() as session:
+            session["usuario_id"] = 9
+            session["tipo"] = "responsavel"
+
+        connection = PresenceConnection(responsible_id=7, current_user_id=9)
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.get("/eventos")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Confirmaram presença".encode("utf-8"), response.data)
+        self.assertNotIn(b"Ana Participante", response.data)
 
 
 if __name__ == "__main__":

@@ -61,3 +61,5 @@ Esse comando muda diretamente o perfil no banco e não é acessível pelo cadast
 
 Após entrar como administrador, o menu principal mostra o link **Painel**. Essa área permite visualizar e editar usuários, alterar responsáveis de clubes, editar ou excluir clubes e gerenciar eventos. O administrador não pode alterar o perfil de outro administrador.
 
+
+

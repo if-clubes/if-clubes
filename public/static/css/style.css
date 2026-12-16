@@ -80,7 +80,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .main-nav__link { min-height: 40px; display: inline-flex; align-items: center; padding: 8px 11px; border-radius: 5px; color: var(--ink-700); font-size: 14px; font-weight: 700; text-decoration: none; }
 .main-nav__link:hover, .main-nav__link.is-active { background: #eaf2e8; color: var(--pine-900); }
 .main-nav__link--subtle { color: var(--ink-500); font-size: 13px; }
-.user-chip { max-width: 160px; display: inline-flex; align-items: center; gap: 8px; overflow: hidden; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink-700); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.user-chip { max-width: 160px; display: inline-flex; align-items: center; gap: 8px; overflow: hidden; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink-700); font-size: 13px; font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.user-chip:hover, .user-chip.is-active { background: #eaf2e8; color: var(--pine-900); }
 .user-chip__dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--leaf-500); }
 .nav-form { margin: 0; }
 .button--small { min-height: 38px; padding: 8px 13px; font-size: 13px; }

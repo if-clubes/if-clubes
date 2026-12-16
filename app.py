@@ -14,7 +14,16 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config import get_database_uri
 from database import DatabaseConnection
 from extensions import db, migrate
-from models import Comentario, Clube, Evento, MembroClube, PresencaEvento, Publicacao, Usuario
+from models import (
+    Comentario,
+    Clube,
+    Evento,
+    MembroClube,
+    PresencaEvento,
+    Publicacao,
+    ResponsavelClube,
+    Usuario,
+)
 
 
 DATABASE_ERRORS = (SQLAlchemyError, mysql.connector.Error)
@@ -158,6 +167,24 @@ def label_meeting_days(value):
 
 def is_admin():
     return session.get("usuario_id") is not None and session.get("tipo") == "administrador"
+
+
+def is_club_responsible(cursor, club_id):
+    user_id = session.get("usuario_id")
+    if not user_id:
+        return False
+    cursor.execute(
+        "SELECT 1 FROM responsaveis_clubes "
+        "WHERE clube_id = %s AND usuario_id = %s",
+        (club_id, user_id),
+    )
+    if cursor.fetchone() is not None:
+        return True
+    cursor.execute(
+        "SELECT 1 FROM clubes WHERE id = %s AND responsavel_id = %s",
+        (club_id, user_id),
+    )
+    return cursor.fetchone() is not None
 
 
 def require_admin():
@@ -627,8 +654,8 @@ def list_events():
 def create_event():
     if not session.get("usuario_id"):
         return redirect(url_for("login"))
-    if session.get("tipo") != "responsavel":
-        return "Somente responsáveis podem cadastrar eventos.", 403
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem cadastrar eventos.", 403
 
     connection = None
     cursor = None
@@ -644,10 +671,13 @@ def create_event():
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT id, nome FROM clubes WHERE responsavel_id = %s ORDER BY nome",
-            (session["usuario_id"],),
-        )
+        if is_admin():
+            cursor.execute("SELECT id, nome FROM clubes ORDER BY nome")
+        else:
+            cursor.execute(
+                "SELECT id, nome FROM clubes WHERE responsavel_id = %s ORDER BY nome",
+                (session["usuario_id"],),
+            )
         clubes = cursor.fetchall()
         owned_club_ids = {str(club["id"]) for club in clubes}
         if not event_type:
@@ -663,7 +693,11 @@ def create_event():
             elif not location or len(location) > 180:
                 error_message = "Informe um local com até 180 caracteres."
             elif event_type == "clube" and selected_club not in owned_club_ids:
-                error_message = "Selecione um clube que você administra."
+                error_message = (
+                    "Selecione um clube válido."
+                    if is_admin()
+                    else "Selecione um clube que você administra."
+                )
             elif event_type == "organizacao" and (
                 not organization_name or len(organization_name) > 180
             ):
@@ -713,6 +747,133 @@ def create_event():
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao cadastrar evento")
         return "Não foi possível carregar ou salvar o evento no banco de dados.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.route("/eventos/<int:event_id>/editar", methods=["GET", "POST"])
+def edit_event(event_id):
+    if not session.get("usuario_id"):
+        return redirect(url_for("login"))
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem editar eventos.", 403
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        if is_admin():
+            cursor.execute(
+                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id "
+                "FROM eventos WHERE id = %s",
+                (event_id,),
+            )
+        else:
+            cursor.execute(
+                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id "
+                "FROM eventos WHERE id = %s AND responsavel_id = %s",
+                (event_id, session["usuario_id"]),
+            )
+        event = cursor.fetchone()
+        if event is None:
+            return "Evento não encontrado.", 404
+
+        if is_admin():
+            cursor.execute("SELECT id, nome FROM clubes ORDER BY nome")
+        else:
+            cursor.execute(
+                "SELECT id, nome FROM clubes WHERE responsavel_id = %s ORDER BY nome",
+                (session["usuario_id"],),
+            )
+        clubs = cursor.fetchall()
+
+        event_name = request.form.get("nome", event["nome"]).strip()
+        description = request.form.get("descricao", event["descricao"]).strip()
+        event_date = (
+            request.form.get("data_hora", "").strip()
+            if request.method == "POST"
+            else event["data_hora"].strftime("%Y-%m-%dT%H:%M")
+        )
+        location = request.form.get("local", event["local"]).strip()
+        event_type = request.form.get(
+            "tipo_vinculo",
+            "clube" if event["clube_id"] is not None else "organizacao",
+        ).strip()
+        organization_name = request.form.get(
+            "organizacao",
+            event["organizacao"] or "",
+        ).strip()
+        selected_club = request.form.get(
+            "clube_id",
+            str(event["clube_id"]) if event["clube_id"] is not None else "",
+        ).strip()
+        error_message = None
+
+        if request.method == "POST":
+            allowed_club_ids = {str(club["id"]) for club in clubs}
+            if not event_name or len(event_name) > 120:
+                error_message = "Informe um nome com até 120 caracteres."
+            elif not description or len(description) > 5000:
+                error_message = "Informe uma descrição com até 5000 caracteres."
+            elif not location or len(location) > 180:
+                error_message = "Informe um local com até 180 caracteres."
+            elif event_type == "clube" and selected_club not in allowed_club_ids:
+                error_message = "Selecione um clube válido."
+            elif event_type == "organizacao" and (
+                not organization_name or len(organization_name) > 180
+            ):
+                error_message = "Informe uma organização com até 180 caracteres."
+            elif event_type not in ("clube", "organizacao"):
+                error_message = "Selecione um clube ou uma organização externa."
+            else:
+                try:
+                    parsed_date = datetime.strptime(event_date, "%Y-%m-%dT%H:%M")
+                    if parsed_date <= datetime.now():
+                        error_message = "A data do evento deve estar no futuro."
+                except ValueError:
+                    error_message = "Informe uma data e horário válidos."
+
+            if not error_message:
+                cursor.execute(
+                    "UPDATE eventos SET nome = %s, descricao = %s, data_hora = %s, "
+                    "local = %s, clube_id = %s, organizacao = %s "
+                    "WHERE id = %s",
+                    (
+                        event_name,
+                        description,
+                        parsed_date,
+                        location,
+                        int(selected_club) if event_type == "clube" else None,
+                        organization_name if event_type == "organizacao" else None,
+                        event_id,
+                    ),
+                )
+                connection.commit()
+                if is_admin():
+                    return redirect(url_for("admin_dashboard", sucesso="Evento atualizado."))
+                return redirect(url_for("list_events"))
+
+        return render_template(
+            "evento_novo.html",
+            clubes=clubs,
+            sem_clubes=not clubs,
+            error_message=error_message,
+            nome=event_name,
+            descricao=description,
+            data_hora=event_date,
+            local=location,
+            clube_selecionado=selected_club,
+            modo_evento=event_type,
+            organizacao=organization_name,
+            evento_id=event_id,
+        ), 400 if error_message else 200
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao editar evento")
+        return "Não foi possível carregar ou salvar o evento.", 503
     finally:
         if cursor is not None:
             cursor.close()
@@ -955,12 +1116,14 @@ def edit_club(club_id):
         else:
             cursor.execute(
                 "SELECT nome, descricao, categoria, local, horarios, dias_reuniao, imagem_mimetype "
-                "FROM clubes WHERE id = %s AND responsavel_id = %s",
-                (club_id, session["usuario_id"]),
+                "FROM clubes WHERE id = %s",
+                (club_id,),
             )
         club = cursor.fetchone()
         if club is None:
             return "Clube não encontrado.", 404
+        if not is_admin() and not is_club_responsible(cursor, club_id):
+            return "Você não pode editar este clube.", 403
 
         categories = get_club_categories(cursor)
         name = request.form.get("nome", club["nome"]).strip()
@@ -1034,7 +1197,7 @@ def edit_club(club_id):
                     cursor.execute(
                         "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
                         "local = %s, horarios = %s, dias_reuniao = %s" + image_update
-                        + " WHERE id = %s AND responsavel_id = %s",
+                        + " WHERE id = %s",
                         (
                             name,
                             description,
@@ -1044,7 +1207,6 @@ def edit_club(club_id):
                             meeting_days,
                             *image_parameters,
                             club_id,
-                            session["usuario_id"],
                         ),
                     )
                 connection.commit()
@@ -1090,10 +1252,9 @@ def delete_club(club_id):
         if is_admin():
             cursor.execute("DELETE FROM clubes WHERE id = %s", (club_id,))
         else:
-            cursor.execute(
-                "DELETE FROM clubes WHERE id = %s AND responsavel_id = %s",
-                (club_id, session["usuario_id"]),
-            )
+            if not is_club_responsible(cursor, club_id):
+                return "Você não pode excluir este clube.", 403
+            cursor.execute("DELETE FROM clubes WHERE id = %s", (club_id,))
         if cursor.rowcount == 0:
             return "Clube não encontrado.", 404
         connection.commit()
@@ -1126,7 +1287,8 @@ def create_club():
     schedule = request.form.get("horarios", "").strip()
     selected_days = request.form.getlist("dias_reuniao") if request.method == "POST" else []
     meeting_days = normalize_meeting_days(selected_days)
-    responsible_id = request.form.get("responsavel_id", "").strip()
+    responsible_ids = request.form.getlist("responsavel_ids")
+    responsible_id = responsible_ids[0] if responsible_ids else request.form.get("responsavel_id", "").strip()
     image_data, image_mimetype, error_message = (
         get_uploaded_image("imagem") if request.method == "POST" else (None, None, None)
     )
@@ -1146,10 +1308,12 @@ def create_club():
                 "WHERE tipo IN ('responsavel', 'administrador') ORDER BY nome"
             )
             responsibles = cursor.fetchall()
-            if not responsible_id:
-                responsible_id = str(session["usuario_id"])
+            if not responsible_ids:
+                responsible_ids = [str(session["usuario_id"])]
+            responsible_id = responsible_ids[0]
         else:
             responsible_id = str(session["usuario_id"])
+            responsible_ids = [responsible_id]
 
         if request.method == "POST":
             if not error_message:
@@ -1166,14 +1330,17 @@ def create_club():
                 elif not meeting_days:
                     error_message = "Selecione ao menos um dia para as reuniões."
 
-            if not error_message:
+            if not error_message and is_admin():
+                placeholders = ",".join(["%s"] * len(responsible_ids))
                 cursor.execute(
                     "SELECT id FROM usuarios "
-                    "WHERE id = %s AND tipo IN ('responsavel', 'administrador')",
-                    (responsible_id,),
+                    "WHERE id IN (" + placeholders + ") "
+                    "AND tipo IN ('responsavel', 'administrador')",
+                    tuple(responsible_ids),
                 )
-                if cursor.fetchone() is None:
-                    error_message = "Selecione um responsável válido."
+                valid_ids = {str(row["id"]) for row in cursor.fetchall()}
+                if len(valid_ids) != len(set(responsible_ids)):
+                    error_message = "Selecione responsáveis válidos."
 
             if not error_message:
                 category, error_message = resolve_club_category(
@@ -1198,6 +1365,14 @@ def create_club():
                         image_mimetype,
                     ),
                 )
+                club_id = getattr(cursor, "lastrowid", None)
+                if club_id is not None:
+                    for responsible_user_id in responsible_ids:
+                        cursor.execute(
+                            "INSERT IGNORE INTO responsaveis_clubes (usuario_id, clube_id) "
+                            "VALUES (%s, %s)",
+                            (responsible_user_id, club_id),
+                        )
                 connection.commit()
                 if is_admin():
                     return redirect(url_for("admin_dashboard", sucesso="Clube criado com sucesso."))
@@ -1335,10 +1510,38 @@ def admin_dashboard():
             "ORDER BY clubes.nome"
         )
         clubs = cursor.fetchall()
+        for club in clubs:
+            club["responsavel_ids"] = [club["responsavel_id"]]
+            try:
+                cursor.execute(
+                    "SELECT usuarios.id, usuarios.nome "
+                    "FROM responsaveis_clubes "
+                    "JOIN usuarios ON usuarios.id = responsaveis_clubes.usuario_id "
+                    "WHERE responsaveis_clubes.clube_id = %s "
+                    "ORDER BY usuarios.nome",
+                    (club["id"],),
+                )
+                club["responsaveis"] = cursor.fetchall()
+                if club["responsaveis"]:
+                    club["responsavel_ids"] = [
+                        responsible["id"] for responsible in club["responsaveis"]
+                    ]
+            except DATABASE_ERRORS:
+                app.logger.warning(
+                    "A tabela responsaveis_clubes ainda não está disponível."
+                )
+        cursor.execute(
+            "SELECT eventos.id, eventos.nome, eventos.data_hora, eventos.local, "
+            "eventos.organizacao, eventos.clube_id, clubes.nome AS clube "
+            "FROM eventos LEFT JOIN clubes ON clubes.id = eventos.clube_id "
+            "ORDER BY eventos.data_hora DESC"
+        )
+        events = cursor.fetchall()
         return render_template(
             "admin.html",
             usuarios=users,
             clubes=clubs,
+            eventos=events,
             responsaveis=[
                 user for user in users if user["tipo"] in ("responsavel", "administrador")
             ],
@@ -1372,6 +1575,15 @@ def admin_update_user_role(user_id):
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
+        cursor.execute(
+            "SELECT tipo FROM usuarios WHERE id = %s",
+            (user_id,),
+        )
+        target_user = cursor.fetchone()
+        if target_user is None:
+            return redirect(url_for("admin_dashboard", erro="Usuário não encontrado."))
+        if target_user[0] == "administrador":
+            return redirect(url_for("admin_dashboard", erro="Não é possível alterar o perfil de outro administrador."))
         cursor.execute(
             "UPDATE usuarios SET tipo = %s WHERE id = %s",
             (new_role, user_id),
@@ -1424,27 +1636,42 @@ def admin_change_club_owner(club_id):
     if denied:
         return denied
 
-    responsible_id = request.form.get("responsavel_id", "").strip()
-    if not responsible_id:
-        return redirect(url_for("admin_dashboard", erro="Selecione um responsável."))
+    responsible_ids = request.form.getlist("responsavel_ids")
+    if not responsible_ids:
+        return redirect(url_for("admin_dashboard", erro="Selecione ao menos um responsável."))
 
     connection = None
     cursor = None
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
+        placeholders = ",".join(["%s"] * len(responsible_ids))
         cursor.execute(
-            "SELECT id FROM usuarios WHERE id = %s AND tipo IN ('responsavel', 'administrador')",
-            (responsible_id,),
+            "SELECT id FROM usuarios "
+            "WHERE id IN (" + placeholders + ") "
+            "AND tipo IN ('responsavel', 'administrador')",
+            tuple(responsible_ids),
         )
-        if cursor.fetchone() is None:
+        valid_rows = cursor.fetchall()
+        valid_ids = {str(row["id"]) if isinstance(row, dict) else str(row[0]) for row in valid_rows}
+        if len(valid_ids) != len(set(responsible_ids)):
             return redirect(url_for("admin_dashboard", erro="Responsável inválido."))
         cursor.execute(
             "UPDATE clubes SET responsavel_id = %s WHERE id = %s",
-            (responsible_id, club_id),
+            (responsible_ids[0], club_id),
         )
         if cursor.rowcount == 0:
             return redirect(url_for("admin_dashboard", erro="Clube não encontrado."))
+        cursor.execute(
+            "DELETE FROM responsaveis_clubes WHERE clube_id = %s",
+            (club_id,),
+        )
+        for responsible_id in responsible_ids:
+            cursor.execute(
+                "INSERT IGNORE INTO responsaveis_clubes (usuario_id, clube_id) "
+                "VALUES (%s, %s)",
+                (responsible_id, club_id),
+            )
         connection.commit()
         return redirect(url_for("admin_dashboard", sucesso="Responsável do clube atualizado."))
     except DATABASE_ERRORS:

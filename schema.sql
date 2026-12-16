@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS clubes (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS responsaveis_clubes (
+    usuario_id INT UNSIGNED NOT NULL,
+    clube_id INT UNSIGNED NOT NULL,
+    PRIMARY KEY (usuario_id, clube_id),
+    KEY idx_responsaveis_clubes_clube (clube_id),
+    CONSTRAINT fk_responsaveis_clubes_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuarios (id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_responsaveis_clubes_clube
+        FOREIGN KEY (clube_id) REFERENCES clubes (id)
+        ON DELETE CASCADE
+);
+
+INSERT IGNORE INTO responsaveis_clubes (usuario_id, clube_id)
+    SELECT responsavel_id, id FROM clubes;
+
 CREATE TABLE IF NOT EXISTS membros_clubes (
     usuario_id INT UNSIGNED NOT NULL,
     clube_id INT UNSIGNED NOT NULL,

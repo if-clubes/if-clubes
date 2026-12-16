@@ -5,7 +5,7 @@
 {% block content %}
     <header class="page-heading">
         <div><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>Eventos</h1><p>Encontros e atividades dos clubes do campus.</p></div>
-        {% if session.get('tipo') == 'responsavel' %}<a class="button button--green" href="{{ url_for('create_event') }}">Cadastrar evento</a>{% endif %}
+        {% if session.get('tipo') in ('responsavel', 'administrador') %}<a class="button button--green" href="{{ url_for('create_event') }}">Cadastrar evento</a>{% endif %}
     </header>
     {% if error_message %}
         <p class="alert" role="alert">{{ error_message }}</p>
@@ -21,6 +21,7 @@
                     <p class="event-card__facts"><span>Organização: {{ evento.organizacao }}</span><span>Horário: {{ evento.data_hora.strftime('%H:%M') }}</span><span>Local: {{ evento.local }}</span></p>
                     <div class="event-card__actions">
                         {% if session.get('tipo') == 'administrador' or session.get('usuario_id') == evento.responsavel_id %}
+                            <a class="button button--small button--quiet" href="{{ url_for('edit_event', event_id=evento.id) }}">Editar evento</a>
                             <form action="{{ url_for('delete_event', event_id=evento.id) }}" method="post" onsubmit="return confirm('Excluir este evento e todas as presenças confirmadas?')"><button class="button--small button--coral" type="submit">Excluir evento</button></form>
                         {% endif %}
                         {% if session.get('usuario_id') %}

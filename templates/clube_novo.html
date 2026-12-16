@@ -43,14 +43,17 @@
                     <span class="form-footnote" id="image-status" role="status" aria-live="polite">{% if clube_id and tem_imagem %}Imagem atual do clube.{% else %}Nenhuma imagem selecionada.{% endif %}</span>
                 </div>
                 {% if session.get('tipo') == 'administrador' and not clube_id %}
-                    <div class="field">
-                        <label for="responsavel_id">Responsável pelo clube</label>
-                        <select id="responsavel_id" name="responsavel_id" required>
+                    <fieldset class="field field--wide">
+                        <legend>Responsáveis pelo clube</legend>
+                        <div class="responsible-checkboxes">
                             {% for responsavel in responsaveis %}
-                                <option value="{{ responsavel.id }}" {% if responsavel.id|string == responsavel_id|string %}selected{% endif %}>{{ responsavel.nome }}</option>
+                                <label>
+                                    <input type="checkbox" name="responsavel_ids" value="{{ responsavel.id }}" {% if responsavel.id|string == responsavel_id|string %}checked{% endif %}>
+                                    {{ responsavel.nome }}
+                                </label>
                             {% endfor %}
-                        </select>
-                    </div>
+                        </div>
+                    </fieldset>
                 {% endif %}
                 <fieldset class="meeting-days field--wide">
                     <legend>Dias das reuniões</legend>

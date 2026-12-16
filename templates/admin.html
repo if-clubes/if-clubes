@@ -21,7 +21,7 @@
                         <td data-label="Nome"><strong>{{ usuario.nome }}</strong></td>
                         <td data-label="E-mail">{{ usuario.email }}</td>
                         <td data-label="Perfil">
-                            {% if usuario.id == session.get('usuario_id') %}
+                            {% if usuario.id == session.get('usuario_id') or usuario.tipo == 'administrador' %}
                                 <span class="tag">{{ usuario.tipo }}</span>
                             {% else %}
                                 <form class="inline-role-form" action="{{ url_for('admin_update_user_role', user_id=usuario.id) }}" method="post">
@@ -62,11 +62,15 @@
                         <td data-label="Categoria"><span class="tag">{{ clube.categoria }}</span></td>
                         <td data-label="Responsável">
                             <form class="inline-role-form" action="{{ url_for('admin_change_club_owner', club_id=clube.id) }}" method="post">
-                                <select name="responsavel_id" aria-label="Responsável pelo clube {{ clube.nome }}">
+                                <p class="muted-text">Marque um ou vários responsáveis.</p>
+                                <div class="responsible-checkboxes" aria-label="Responsáveis pelo clube {{ clube.nome }}">
                                     {% for responsavel in responsaveis %}
-                                        <option value="{{ responsavel.id }}" {% if responsavel.id == clube.responsavel_id %}selected{% endif %}>{{ responsavel.nome }}</option>
+                                        <label>
+                                            <input type="checkbox" name="responsavel_ids" value="{{ responsavel.id }}" {% if responsavel.id in clube.responsavel_ids %}checked{% endif %}>
+                                            {{ responsavel.nome }}
+                                        </label>
                                     {% endfor %}
-                                </select>
+                                </div>
                                 <button class="button--small button--quiet" type="submit">Alterar</button>
                             </form>
                         </td>
@@ -74,6 +78,36 @@
                             <div class="table-actions">
                                 <a class="button button--small button--quiet" href="{{ url_for('edit_club', club_id=clube.id) }}">Editar</a>
                                 <form action="{{ url_for('admin_delete_club', club_id=clube.id) }}" method="post" onsubmit="return confirm('Excluir este clube e todos os dados relacionados?')">
+                                    <button class="button--small button--coral" type="submit">Excluir</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="admin-section" aria-labelledby="eventos-title">
+        <div class="section-heading">
+            <div><h2 id="eventos-title">Eventos</h2><p>{{ eventos|length }} eventos cadastrados</p></div>
+            <a class="button button--small button--green" href="{{ url_for('create_event') }}">Cadastrar evento</a>
+        </div>
+        <div class="admin-table-wrap">
+            <table class="admin-table">
+                <thead><tr><th>Evento</th><th>Data</th><th>Local</th><th>Organização</th><th>Ações</th></tr></thead>
+                <tbody>
+                {% for evento in eventos %}
+                    <tr>
+                        <td data-label="Evento"><strong>{{ evento.nome }}</strong></td>
+                        <td data-label="Data">{{ evento.data_hora.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td data-label="Local">{{ evento.local }}</td>
+                        <td data-label="Organização">{{ evento.clube or evento.organizacao or 'Não informada' }}</td>
+                        <td data-label="Ações">
+                            <div class="table-actions">
+                                <a class="button button--small button--quiet" href="{{ url_for('edit_event', event_id=evento.id) }}">Editar</a>
+                                <form action="{{ url_for('delete_event', event_id=evento.id) }}" method="post" onsubmit="return confirm('Excluir este evento e todas as presenças confirmadas?')">
                                     <button class="button--small button--coral" type="submit">Excluir</button>
                                 </form>
                             </div>

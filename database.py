@@ -64,6 +64,15 @@ class DatabaseCursor:
     def rowcount(self):
         return self.result.rowcount
 
+    @property
+    def lastrowid(self):
+        if self.connection.dialect.name == "mysql":
+            return getattr(self.result, "lastrowid", None)
+        inserted_primary_key = getattr(self.result, "inserted_primary_key", None)
+        if inserted_primary_key:
+            return inserted_primary_key[0]
+        return None
+
     def close(self):
         if self.result is not None:
             self.result.close()

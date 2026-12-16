@@ -57,6 +57,22 @@ class Clube(db.Model):
     criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
 
 
+class ResponsavelClube(db.Model):
+    __tablename__ = "responsaveis_clubes"
+    __table_args__ = (Index("idx_responsaveis_clubes_clube", "clube_id"),)
+
+    usuario_id = db.Column(
+        id_type(),
+        ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_responsaveis_clubes_usuario"),
+        primary_key=True,
+    )
+    clube_id = db.Column(
+        id_type(),
+        ForeignKey("clubes.id", ondelete="CASCADE", name="fk_responsaveis_clubes_clube"),
+        primary_key=True,
+    )
+
+
 class MembroClube(db.Model):
     __tablename__ = "membros_clubes"
     __table_args__ = (Index("idx_membros_clubes_clube", "clube_id"),)

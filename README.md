@@ -58,3 +58,6 @@ flask --app app promote-admin seu-email@exemplo.com
 ```
 
 Esse comando muda diretamente o perfil no banco e não é acessível pelo cadastro público. Faça login novamente para a sessão reconhecer o perfil de administrador.
+
+Após entrar como administrador, o menu principal mostra o link **Painel**. Essa área permite visualizar e editar usuários, alterar responsáveis de clubes, editar ou excluir clubes e gerenciar eventos. O administrador não pode alterar o perfil de outro administrador.
+

@@ -227,8 +227,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-table th { background: var(--surface-soft); color: var(--ink-500); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
 .admin-table td small { display: block; margin-top: 4px; color: var(--ink-500); }
 .admin-table form { margin: 0; }
-.inline-role-form { display: flex; align-items: center; gap: 8px; }
+.inline-role-form { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
 .inline-role-form select { min-width: 145px; height: 38px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.responsible-checkboxes { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
+.responsible-checkboxes label { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.responsible-checkboxes input { width: auto; margin: 0; }
 .table-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .muted-text { color: var(--ink-500); font-size: 13px; }
 

@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Cadastrar evento | IF Clubes{% endblock %}
+{% block title %}{% if evento_id %}Editar evento{% else %}Cadastrar evento{% endif %} | IF Clubes{% endblock %}
 
 {% block content %}
     <section class="form-layout">
-        <header class="form-intro"><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>Cadastrar evento</h1><p>Divulgue uma atividade de um clube ou de outra organização.</p></header>
+        <header class="form-intro"><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>{% if evento_id %}Editar evento{% else %}Cadastrar evento{% endif %}</h1><p>Divulgue uma atividade de um clube ou de outra organização.</p></header>
         <div class="form-panel">
             {% if error_message %}<p class="alert" role="alert">{{ error_message }}</p>{% endif %}
-            <form class="form-grid" action="{{ url_for('create_event') }}" method="post">
+            <form class="form-grid" action="{% if evento_id %}{{ url_for('edit_event', event_id=evento_id) }}{% else %}{{ url_for('create_event') }}{% endif %}" method="post">
                 <div class="field field--wide"><label for="nome">Nome do evento</label><input id="nome" name="nome" type="text" maxlength="120" value="{{ nome }}" required></div>
                 <div class="field field--wide"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="5000" required>{{ descricao }}</textarea></div>
                 <div class="field"><label for="data_hora">Data e horário</label><input id="data_hora" name="data_hora" type="datetime-local" value="{{ data_hora }}" required></div>

@@ -1446,25 +1446,34 @@ def create_club():
                 )
 
             if not error_message:
-                cursor.execute(
+                insert_club_statement = (
                     "INSERT INTO clubes "
                     "(nome, descricao, categoria, local, horarios, horario_fim, dias_reuniao, responsavel_id, "
                     "imagem_dados, imagem_mimetype) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    (
-                        name,
-                        description,
-                        category,
-                        location,
-                        schedule,
-                        schedule_end,
-                        meeting_days,
-                        responsible_id,
-                        image_data,
-                        image_mimetype,
-                    ),
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 )
-                club_id = getattr(cursor, "lastrowid", None)
+                insert_parameters = (
+                    name,
+                    description,
+                    category,
+                    location,
+                    schedule,
+                    schedule_end,
+                    meeting_days,
+                    responsible_id,
+                    image_data,
+                    image_mimetype,
+                )
+                if db.engine.dialect.name == "postgresql":
+                    cursor.execute(
+                        insert_club_statement + " RETURNING id",
+                        insert_parameters,
+                    )
+                    inserted_club = cursor.fetchone()
+                    club_id = inserted_club["id"] if inserted_club else None
+                else:
+                    cursor.execute(insert_club_statement, insert_parameters)
+                    club_id = getattr(cursor, "lastrowid", None)
                 if club_id is not None:
                     for responsible_user_id in responsible_ids:
                         cursor.execute(

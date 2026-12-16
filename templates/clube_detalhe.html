@@ -15,6 +15,20 @@
     </section>
     <p class="post-meta">Responsável: {{ clube.responsavel }}</p>
 
+    <section class="club-members" aria-labelledby="participantes-title">
+        <div class="section-heading">
+            <div><span class="eyebrow">COMUNIDADE</span><h2 id="participantes-title">Participantes</h2></div>
+            <span class="tag tag--gold">{{ participantes|length }} membros</span>
+        </div>
+        {% if participantes %}
+            <ul class="club-members__list">
+                {% for participante in participantes %}<li>{{ participante.nome }}</li>{% endfor %}
+            </ul>
+        {% else %}
+            <p class="empty-state">Ainda não há participantes neste clube.</p>
+        {% endif %}
+    </section>
+
     <section class="feed-section" aria-labelledby="publicacoes-title">
         <div class="section-heading"><div><span class="eyebrow">MURAL DO CLUBE</span><h2 id="publicacoes-title">Publicações</h2></div></div>
         {% if session.get('usuario_id') == clube.responsavel_id %}

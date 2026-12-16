@@ -368,6 +368,14 @@ def club_detail(club_id):
         if club is None:
             return "Clube não encontrado.", 404
 
+        cursor.execute(
+            "SELECT usuarios.nome "
+            "FROM membros_clubes JOIN usuarios ON usuarios.id = membros_clubes.usuario_id "
+            "WHERE membros_clubes.clube_id = %s ORDER BY usuarios.nome",
+            (club_id,),
+        )
+        participants = cursor.fetchall()
+
         user_is_member = False
         if session.get("usuario_id"):
             cursor.execute(
@@ -400,6 +408,7 @@ def club_detail(club_id):
         return render_template(
             "clube_detalhe.html",
             clube=club,
+            participantes=participants,
             publicacoes=posts,
             comentarios_por_publicacao=comments_by_post,
             usuario_participa=user_is_member,

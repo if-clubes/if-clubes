@@ -29,6 +29,7 @@
         <section class="club-grid" aria-label="Clubes encontrados">
             {% for clube in clubes %}
                 <article class="club-card">
+                    {% if clube.imagem_mimetype %}<a href="{{ url_for('club_detail', club_id=clube.id) }}"><img class="club-card__image" src="{{ url_for('club_image', club_id=clube.id) }}" alt="Imagem do clube {{ clube.nome }}" loading="lazy"></a>{% endif %}
                     <div class="club-card__meta"><span class="tag">{{ clube.categoria }}</span><span class="tag tag--gold">{{ clube.total_membros }} membros</span></div>
                     <h2><a href="{{ url_for('club_detail', club_id=clube.id) }}">{{ clube.nome }}</a></h2>
                     <p class="club-card__description">{{ clube.descricao }}</p>

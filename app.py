@@ -1,10 +1,11 @@
+from datetime import datetime
+from io import BytesIO
 import os
 import re
-from datetime import datetime
 
 import mysql.connector
 from dotenv import load_dotenv
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, jsonify, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -17,6 +18,13 @@ from models import Comentario, Clube, Evento, MembroClube, PresencaEvento, Publi
 
 DATABASE_ERRORS = (SQLAlchemyError, mysql.connector.Error)
 INTEGRITY_ERRORS = (IntegrityError, mysql.connector.IntegrityError)
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+ALLOWED_IMAGE_SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+)
 
 load_dotenv()
 
@@ -27,12 +35,39 @@ if not secret_key and os.getenv("VERCEL") == "1":
 app.config["SECRET_KEY"] = secret_key or os.urandom(32)
 app.config["SQLALCHEMY_DATABASE_URI"] = get_database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
 if os.getenv("VERCEL") == "1":
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"poolclass": NullPool}
 else:
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 db.init_app(app)
 migrate.init_app(app, db)
+
+
+def get_uploaded_image(field_name):
+    image = request.files.get(field_name)
+    if image is None or not image.filename:
+        return None, None, None
+
+    image_data = image.stream.read(MAX_IMAGE_SIZE + 1)
+    if len(image_data) > MAX_IMAGE_SIZE:
+        return None, None, "A imagem deve ter no máximo 5 MB."
+
+    mimetype = next(
+        (content_type for signature, content_type in ALLOWED_IMAGE_SIGNATURES if image_data.startswith(signature)),
+        None,
+    )
+    if mimetype is None and image_data.startswith(b"RIFF") and image_data[8:12] == b"WEBP":
+        mimetype = "image/webp"
+    if mimetype is None:
+        return None, None, "Envie uma imagem válida nos formatos PNG, JPEG, GIF ou WebP."
+
+    return image_data, mimetype, None
+
+
+@app.errorhandler(413)
+def request_entity_too_large(_error):
+    return "O arquivo enviado é grande demais. O limite é de 5 MB por imagem.", 413
 
 
 def get_db_connection():
@@ -277,6 +312,43 @@ def delete_own_account():
             connection.close()
 
 
+def serve_image(table_name, image_id):
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            f"SELECT imagem_dados, imagem_mimetype FROM {table_name} WHERE id = %s",
+            (image_id,),
+        )
+        image = cursor.fetchone()
+        if image is None or image["imagem_dados"] is None:
+            return "Imagem não encontrada.", 404
+        return send_file(
+            BytesIO(image["imagem_dados"]),
+            mimetype=image["imagem_mimetype"],
+        )
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao carregar imagem")
+        return "Não foi possível carregar a imagem agora.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
+@app.get("/imagens/clubes/<int:club_id>")
+def club_image(club_id):
+    return serve_image("clubes", club_id)
+
+
+@app.get("/imagens/publicacoes/<int:post_id>")
+def post_image(post_id):
+    return serve_image("publicacoes", post_id)
+
+
 @app.get("/clubes/<int:club_id>")
 def club_detail(club_id):
     connection = None
@@ -286,7 +358,7 @@ def club_detail(club_id):
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             "SELECT clubes.id, clubes.nome, clubes.descricao, clubes.categoria, "
-            "clubes.local, clubes.horarios, clubes.responsavel_id, "
+            "clubes.local, clubes.horarios, clubes.responsavel_id, clubes.imagem_mimetype, "
             "usuarios.nome AS responsavel "
             "FROM clubes JOIN usuarios ON usuarios.id = clubes.responsavel_id "
             "WHERE clubes.id = %s",
@@ -306,6 +378,7 @@ def club_detail(club_id):
 
         cursor.execute(
             "SELECT publicacoes.id, publicacoes.conteudo, publicacoes.criado_em, "
+            "publicacoes.imagem_mimetype, "
             "usuarios.nome AS autor "
             "FROM publicacoes JOIN usuarios ON usuarios.id = publicacoes.autor_id "
             "WHERE publicacoes.clube_id = %s ORDER BY publicacoes.criado_em DESC",
@@ -349,8 +422,11 @@ def create_post(club_id):
         return "Somente responsáveis podem publicar no clube.", 403
 
     content = request.form.get("conteudo", "").strip()
-    if not content or len(content) > 5000:
-        return "A publicação deve ter entre 1 e 5000 caracteres.", 400
+    image_data, image_mimetype, image_error = get_uploaded_image("imagem")
+    if image_error:
+        return image_error, 400
+    if len(content) > 5000 or (not content and image_data is None):
+        return "Informe um texto de até 5000 caracteres ou adicione uma imagem.", 400
 
     connection = None
     cursor = None
@@ -364,9 +440,10 @@ def create_post(club_id):
         if cursor.fetchone() is None:
             return "Clube não encontrado.", 404
         cursor.execute(
-            "INSERT INTO publicacoes (conteudo, autor_id, clube_id) "
-            "VALUES (%s, %s, %s)",
-            (content, session["usuario_id"], club_id),
+            "INSERT INTO publicacoes "
+            "(conteudo, autor_id, clube_id, imagem_dados, imagem_mimetype) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (content, session["usuario_id"], club_id, image_data, image_mimetype),
         )
         connection.commit()
         return redirect(url_for("club_detail", club_id=club_id))
@@ -604,6 +681,7 @@ def list_clubs():
         cursor = connection.cursor(dictionary=True)
         query = (
             "SELECT clubes.id, clubes.responsavel_id, clubes.nome, clubes.descricao, clubes.categoria, "
+            "clubes.imagem_mimetype, "
             "clubes.local, clubes.horarios, usuarios.nome AS responsavel, "
             "(SELECT COUNT(*) FROM membros_clubes "
             "WHERE membros_clubes.clube_id = clubes.id) AS total_membros, "
@@ -725,12 +803,13 @@ def edit_club(club_id):
         cursor = connection.cursor(dictionary=True)
         if is_admin():
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios FROM clubes WHERE id = %s",
+                "SELECT nome, descricao, categoria, local, horarios, imagem_mimetype "
+                "FROM clubes WHERE id = %s",
                 (club_id,),
             )
         else:
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios "
+                "SELECT nome, descricao, categoria, local, horarios, imagem_mimetype "
                 "FROM clubes WHERE id = %s AND responsavel_id = %s",
                 (club_id, session["usuario_id"]),
             )
@@ -743,10 +822,15 @@ def edit_club(club_id):
         category = request.form.get("categoria", club["categoria"]).strip()
         location = request.form.get("local", club["local"]).strip()
         schedule = request.form.get("horarios", club["horarios"]).strip()
-        error_message = None
+        image_data, image_mimetype, error_message = (
+            get_uploaded_image("imagem") if request.method == "POST" else (None, None, None)
+        )
+        remove_image = request.form.get("remover_imagem") == "sim"
 
         if request.method == "POST":
-            if not name or len(name) > 120:
+            if error_message:
+                pass
+            elif not name or len(name) > 120:
                 error_message = "Informe um nome com até 120 caracteres."
             elif not description or len(description) > 5000:
                 error_message = "Informe uma descrição com até 5000 caracteres."
@@ -757,15 +841,35 @@ def edit_club(club_id):
             elif not schedule or len(schedule) > 180:
                 error_message = "Informe os horários com até 180 caracteres."
             else:
+                image_update = ""
+                image_parameters = []
+                if image_data is not None:
+                    image_update = ", imagem_dados = %s, imagem_mimetype = %s"
+                    image_parameters.extend((image_data, image_mimetype))
+                elif remove_image:
+                    image_update = ", imagem_dados = NULL, imagem_mimetype = NULL"
+
                 if is_admin():
                     cursor.execute(
-                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, local = %s, horarios = %s WHERE id = %s",
-                        (name, description, category, location, schedule, club_id),
+                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
+                        "local = %s, horarios = %s" + image_update + " WHERE id = %s",
+                        (name, description, category, location, schedule, *image_parameters, club_id),
                     )
                 else:
                     cursor.execute(
-                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, local = %s, horarios = %s WHERE id = %s AND responsavel_id = %s",
-                        (name, description, category, location, schedule, club_id, session["usuario_id"]),
+                        "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
+                        "local = %s, horarios = %s" + image_update
+                        + " WHERE id = %s AND responsavel_id = %s",
+                        (
+                            name,
+                            description,
+                            category,
+                            location,
+                            schedule,
+                            *image_parameters,
+                            club_id,
+                            session["usuario_id"],
+                        ),
                     )
                 connection.commit()
                 return redirect(url_for("list_clubs") if not is_admin() else url_for("admin_dashboard", sucesso="Clube atualizado."))
@@ -779,6 +883,7 @@ def edit_club(club_id):
             local=location,
             horarios=schedule,
             clube_id=club_id,
+            tem_imagem=bool(club["imagem_mimetype"]),
         ), 400 if error_message else 200
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao editar clube")
@@ -839,6 +944,9 @@ def create_club():
     location = request.form.get("local", "").strip()
     schedule = request.form.get("horarios", "").strip()
     responsible_id = request.form.get("responsavel_id", "").strip()
+    image_data, image_mimetype, error_message = (
+        get_uploaded_image("imagem") if request.method == "POST" else (None, None, None)
+    )
 
     connection = None
     cursor = None
@@ -859,7 +967,9 @@ def create_club():
             responsible_id = str(session["usuario_id"])
 
         if request.method == "POST":
-            if not name or len(name) > 120:
+            if error_message:
+                pass
+            elif not name or len(name) > 120:
                 error_message = "Informe um nome com até 120 caracteres."
             elif not description or len(description) > 5000:
                 error_message = "Informe uma descrição com até 5000 caracteres."
@@ -880,8 +990,9 @@ def create_club():
                 else:
                     cursor.execute(
                         "INSERT INTO clubes "
-                        "(nome, descricao, categoria, local, horarios, responsavel_id) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        "(nome, descricao, categoria, local, horarios, responsavel_id, "
+                        "imagem_dados, imagem_mimetype) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                         (
                             name,
                             description,
@@ -889,6 +1000,8 @@ def create_club():
                             location,
                             schedule,
                             responsible_id,
+                            image_data,
+                            image_mimetype,
                         ),
                     )
                     connection.commit()

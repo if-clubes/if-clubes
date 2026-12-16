@@ -4,6 +4,7 @@
 
 {% block content %}
     <a class="back-link" href="{{ url_for('list_clubs') }}">← Voltar para clubes</a>
+    {% if clube.imagem_mimetype %}<img class="club-detail-cover" src="{{ url_for('club_image', club_id=clube.id) }}" alt="Imagem do clube {{ clube.nome }}">{% endif %}
     <section class="club-detail-banner">
         <div>
             <p class="club-detail-banner__label">{{ clube.categoria }} · IFRN Ceará-Mirim</p>
@@ -17,9 +18,11 @@
     <section class="feed-section" aria-labelledby="publicacoes-title">
         <div class="section-heading"><div><span class="eyebrow">MURAL DO CLUBE</span><h2 id="publicacoes-title">Publicações</h2></div></div>
         {% if session.get('usuario_id') == clube.responsavel_id %}
-            <form class="feed-composer" action="{{ url_for('create_post', club_id=clube.id) }}" method="post">
+            <form class="feed-composer" action="{{ url_for('create_post', club_id=clube.id) }}" method="post" enctype="multipart/form-data">
                 <label for="conteudo-publicacao">Compartilhe uma novidade</label>
-                <textarea id="conteudo-publicacao" name="conteudo" maxlength="5000" required placeholder="Escreva para o seu clube..."></textarea>
+                <textarea id="conteudo-publicacao" name="conteudo" maxlength="5000" placeholder="Escreva para o seu clube..."></textarea>
+                <label class="feed-composer__image-label" for="imagem-publicacao">Adicionar imagem <span class="form-footnote">(PNG, JPEG, GIF ou WebP; até 5 MB)</span></label>
+                <input id="imagem-publicacao" name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
                 <button type="submit">Publicar</button>
             </form>
         {% endif %}
@@ -28,7 +31,8 @@
         {% else %}
             {% for publicacao in publicacoes %}
                 <article class="post-card">
-                    <p class="post-card__content">{{ publicacao.conteudo }}</p>
+                    {% if publicacao.conteudo %}<p class="post-card__content">{{ publicacao.conteudo }}</p>{% endif %}
+                    {% if publicacao.imagem_mimetype %}<img class="post-card__image" src="{{ url_for('post_image', post_id=publicacao.id) }}" alt="Imagem da publicação" loading="lazy">{% endif %}
                     <p class="post-meta">{{ publicacao.autor }} · {{ publicacao.criado_em.strftime('%d/%m/%Y %H:%M') }}</p>
                     <h3>Comentários</h3>
                     <ul class="comment-list">

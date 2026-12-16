@@ -1,5 +1,5 @@
-from sqlalchemy import Enum, ForeignKey, Index, Integer, String, UniqueConstraint, func
-from sqlalchemy.dialects.mysql import INTEGER
+from sqlalchemy import Enum, ForeignKey, Index, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy.dialects.mysql import INTEGER, LONGBLOB
 
 from extensions import db
 
@@ -35,6 +35,8 @@ class Clube(db.Model):
     categoria = db.Column(String(80), nullable=False)
     local = db.Column(String(180), nullable=False)
     horarios = db.Column(String(180), nullable=False)
+    imagem_dados = db.Column(LargeBinary().with_variant(LONGBLOB(), "mysql"))
+    imagem_mimetype = db.Column(String(32))
     responsavel_id = db.Column(
         id_type(),
         ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_clubes_responsavel"),
@@ -107,6 +109,8 @@ class Publicacao(db.Model):
     clube_id = db.Column(
         id_type(), ForeignKey("clubes.id", ondelete="CASCADE", name="fk_publicacoes_clube"), nullable=False
     )
+    imagem_dados = db.Column(LargeBinary().with_variant(LONGBLOB(), "mysql"))
+    imagem_mimetype = db.Column(String(32))
     criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
 
 

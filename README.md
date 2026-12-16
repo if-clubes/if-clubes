@@ -20,6 +20,8 @@ Para preparar ou atualizar as tabelas do banco selecionado:
 flask --app app db upgrade
 ```
 
+Essa migration também adiciona armazenamento de imagens de clubes e publicações ao banco de dados. Imagens PNG, JPEG, GIF e WebP de até 5 MB são aceitas.
+
 Inicie o servidor local:
 
 ```bat

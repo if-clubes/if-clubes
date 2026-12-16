@@ -138,6 +138,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .club-grid, .event-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .club-card, .event-card, .post-card { min-width: 0; padding: 21px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); box-shadow: 0 4px 12px rgb(23 74 55 / 3%); }
 .club-card { display: flex; flex-direction: column; gap: 9px; }
+.club-card__image { width: calc(100% + 42px); max-height: 210px; aspect-ratio: 16 / 9; margin: -21px -21px 5px; border-radius: 7px 7px 0 0; object-fit: cover; }
 .club-card h2, .event-card h2 { margin: 0; overflow-wrap: anywhere; }
 .club-card h2 a { color: var(--pine-950); text-decoration: none; }
 .club-card h2 a:hover { color: var(--pine-700); }
@@ -169,6 +170,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .field input, .field select, .field textarea, .filter-bar input, .filter-bar select { width: 100%; min-height: 45px; padding: 10px 12px; border: 1px solid #cbd8cc; border-radius: 5px; background: #fff; color: var(--ink-900); }
 .field textarea { min-height: 125px; resize: vertical; }
 .field input::placeholder, .field textarea::placeholder, .filter-bar input::placeholder { color: #8a978e; }
+.field input[type="file"], .feed-composer input[type="file"] { min-height: auto; padding: 9px; }
+.form-image-preview { width: min(100%, 360px); max-height: 220px; border-radius: 5px; object-fit: cover; }
 .form-footnote { margin: 16px 0 0; color: var(--ink-500); font-size: 14px; }
 
 .auth-layout { width: min(850px, 100%); display: grid; grid-template-columns: .82fr 1.18fr; overflow: hidden; margin: 22px auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
@@ -181,6 +184,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .auth-main > p { margin-bottom: 22px; color: var(--ink-500); }
 
 .club-detail-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px; margin-bottom: 24px; padding: 27px 30px; border-radius: 8px; background: var(--pine-900); color: #fff; }
+.club-detail-cover { width: 100%; max-height: 360px; margin-bottom: 14px; border-radius: 8px; object-fit: cover; }
 .club-detail-banner h1 { color: #fff; }
 .club-detail-banner p { max-width: 680px; margin: 0; color: #e0ece2; white-space: pre-line; }
 .club-detail-banner__label { margin-bottom: 8px !important; color: var(--lime-300) !important; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
@@ -188,8 +192,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .feed-section { width: min(800px, 100%); margin: 0 auto; }
 .feed-composer { margin-bottom: 17px; padding: 20px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .feed-composer textarea, .comment-form textarea { width: 100%; min-height: 88px; display: block; margin: 7px 0 10px; padding: 11px 12px; border: 1px solid #cbd8cc; border-radius: 5px; resize: vertical; }
+.feed-composer__image-label { display: block; margin: 0 0 6px; color: var(--ink-700); font-size: 13px; font-weight: 700; }
 .post-card { margin-bottom: 14px; }
 .post-card__content { margin-bottom: 12px; color: var(--ink-900); white-space: pre-line; overflow-wrap: anywhere; }
+.post-card__image { width: 100%; max-height: 520px; margin: 12px 0; border-radius: 5px; object-fit: contain; background: var(--surface-soft); }
 .post-meta, .comment-meta { color: var(--ink-500); font-size: 12px; }
 .comment-list { margin: 18px 0 0; padding: 0 0 0 15px; border-left: 2px solid #e6eee5; list-style: none; }
 .comment-item { margin-bottom: 13px; }

@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS clubes (
     categoria VARCHAR(80) NOT NULL,
     local VARCHAR(180) NOT NULL,
     horarios VARCHAR(180) NOT NULL,
+    imagem_dados LONGBLOB NULL,
+    imagem_mimetype VARCHAR(32) NULL,
     responsavel_id INT UNSIGNED NOT NULL,
     criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -79,6 +81,8 @@ CREATE TABLE IF NOT EXISTS presencas_eventos (
 CREATE TABLE IF NOT EXISTS publicacoes (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     conteudo TEXT NOT NULL,
+    imagem_dados LONGBLOB NULL,
+    imagem_mimetype VARCHAR(32) NULL,
     autor_id INT UNSIGNED NOT NULL,
     clube_id INT UNSIGNED NOT NULL,
     criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

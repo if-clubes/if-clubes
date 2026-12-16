@@ -96,12 +96,13 @@
         </div>
         <div class="admin-table-wrap">
             <table class="admin-table">
-                <thead><tr><th>Evento</th><th>Data</th><th>Local</th><th>Organização</th><th>Ações</th></tr></thead>
+                <thead><tr><th>Evento</th><th>Início</th><th>Término</th><th>Local</th><th>Organização</th><th>Ações</th></tr></thead>
                 <tbody>
                 {% for evento in eventos %}
                     <tr>
                         <td data-label="Evento"><strong>{{ evento.nome }}</strong></td>
-                        <td data-label="Data">{{ evento.data_hora.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td data-label="Início">{{ evento.data_hora.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td data-label="Término">{{ evento.data_hora_fim.strftime('%d/%m/%Y %H:%M') if evento.data_hora_fim else 'Não informado' }}</td>
                         <td data-label="Local">{{ evento.local }}</td>
                         <td data-label="Organização">{{ evento.clube or evento.organizacao or 'Não informada' }}</td>
                         <td data-label="Ações">

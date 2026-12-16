@@ -64,7 +64,8 @@
                         {% endfor %}
                     </div>
                 </fieldset>
-                <div class="field field--wide"><label for="horarios">Horário das reuniões</label><input id="horarios" name="horarios" type="time" maxlength="180" value="{{ horarios }}" required></div>
+                <div class="field"><label for="horarios">Início das reuniões</label><input id="horarios" name="horarios" type="time" value="{{ horarios }}" required></div>
+                <div class="field"><label for="horario_fim">Término das reuniões</label><input id="horario_fim" name="horario_fim" type="time" value="{{ horario_fim }}" required></div>
                 <div class="form-actions field--wide"><button type="submit">{{ 'Salvar alterações' if clube_id else 'Salvar clube' }}</button><a class="button button--quiet" href="{{ url_for('list_clubs') }}">Cancelar</a></div>
             </form>
         </div>

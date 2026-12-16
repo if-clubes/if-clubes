@@ -19,6 +19,7 @@ class FakeCursor:
                 "categoria": "Ciência",
                 "local": "Laboratório",
                 "horarios": "14:00",
+                "horario_fim": "16:00",
                 "dias_reuniao": "segunda,quarta",
                 "responsavel_id": 5,
                 "imagem_mimetype": None,

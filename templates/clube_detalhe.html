@@ -13,7 +13,7 @@
         </div>
         <div class="club-detail-facts">
             <span class="tag">{{ clube.local }}</span>
-            <span class="tag tag--gold">Horário: {{ clube.horarios }}</span>
+            <span class="tag tag--gold">Horário: {{ clube.horarios }}{% if clube.horario_fim %} às {{ clube.horario_fim }}{% endif %}</span>
             <span class="tag">{% if clube.dias_reuniao_texto %}Reuniões: {{ clube.dias_reuniao_texto }}{% else %}Dias das reuniões a definir{% endif %}</span>
         </div>
     </section>

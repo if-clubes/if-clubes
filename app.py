@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 import os
 import re
@@ -153,6 +153,15 @@ def normalize_meeting_days(selected_days):
         return ""
     selected = set(selected_days)
     return ",".join(code for code, _label in MEETING_DAYS if code in selected)
+
+
+def is_valid_time_range(start_time, end_time):
+    try:
+        start = datetime.strptime(start_time, "%H:%M")
+        end = datetime.strptime(end_time, "%H:%M")
+    except ValueError:
+        return False
+    return end > start
 
 
 def selected_meeting_days(value):
@@ -480,7 +489,7 @@ def club_detail(club_id):
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             "SELECT clubes.id, clubes.nome, clubes.descricao, clubes.categoria, "
-            "clubes.local, clubes.horarios, clubes.dias_reuniao, "
+            "clubes.local, clubes.horarios, clubes.horario_fim, clubes.dias_reuniao, "
             "clubes.responsavel_id, clubes.imagem_mimetype, "
             "usuarios.nome AS responsavel "
             "FROM clubes JOIN usuarios ON usuarios.id = clubes.responsavel_id "
@@ -647,6 +656,7 @@ def list_events():
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             "SELECT eventos.id, eventos.nome, eventos.descricao, eventos.data_hora, "
+            "eventos.data_hora_fim, "
             "eventos.local, COALESCE(eventos.organizacao, clubes.nome) AS organizacao, "
             "eventos.responsavel_id, eventos.clube_id, "
             "(SELECT COUNT(*) FROM presencas_eventos "
@@ -699,6 +709,7 @@ def create_event():
     event_name = request.form.get("nome", "").strip()
     description = request.form.get("descricao", "").strip()
     event_date = request.form.get("data_hora", "").strip()
+    event_end_date = request.form.get("data_hora_fim", "").strip()
     location = request.form.get("local", "").strip()
     selected_club = request.form.get("clube_id", "").strip()
     event_type = request.form.get("tipo_vinculo", "").strip()
@@ -752,18 +763,24 @@ def create_event():
                     parsed_date = datetime.strptime(event_date, "%Y-%m-%dT%H:%M")
                     if parsed_date <= datetime.now():
                         error_message = "A data do evento deve estar no futuro."
+                    parsed_end_date = datetime.strptime(
+                        event_end_date, "%Y-%m-%dT%H:%M"
+                    )
+                    if parsed_end_date <= parsed_date:
+                        error_message = "O término do evento deve ser depois do início."
                 except ValueError:
-                    error_message = "Informe uma data e horário válidos."
+                    error_message = "Informe as datas e horários de início e término."
 
             if request.method == "POST" and not error_message:
                 cursor.execute(
                     "INSERT INTO eventos "
-                    "(nome, descricao, data_hora, local, clube_id, organizacao, responsavel_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    "(nome, descricao, data_hora, data_hora_fim, local, clube_id, organizacao, responsavel_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         event_name,
                         description,
                         parsed_date,
+                        parsed_end_date,
                         location,
                         int(selected_club) if event_type == "clube" else None,
                         organization_name if event_type == "organizacao" else None,
@@ -782,6 +799,7 @@ def create_event():
             nome=event_name,
             descricao=description,
             data_hora=event_date,
+            data_hora_fim=event_end_date,
             local=location,
             clube_selecionado=selected_club,
             modo_evento=event_type,
@@ -811,13 +829,13 @@ def edit_event(event_id):
         cursor = connection.cursor(dictionary=True)
         if is_admin():
             cursor.execute(
-                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id "
+                "SELECT id, nome, descricao, data_hora, data_hora_fim, local, organizacao, clube_id "
                 "FROM eventos WHERE id = %s",
                 (event_id,),
             )
         else:
             cursor.execute(
-                "SELECT id, nome, descricao, data_hora, local, organizacao, clube_id, responsavel_id "
+                "SELECT id, nome, descricao, data_hora, data_hora_fim, local, organizacao, clube_id, responsavel_id "
                 "FROM eventos WHERE id = %s",
                 (event_id,),
             )
@@ -848,6 +866,12 @@ def edit_event(event_id):
             request.form.get("data_hora", "").strip()
             if request.method == "POST"
             else event["data_hora"].strftime("%Y-%m-%dT%H:%M")
+        )
+        event_end_date = (
+            request.form.get("data_hora_fim", "").strip()
+            if request.method == "POST"
+            else (event["data_hora_fim"] or event["data_hora"] + timedelta(hours=1))
+            .strftime("%Y-%m-%dT%H:%M")
         )
         location = request.form.get("local", event["local"]).strip()
         event_type = request.form.get(
@@ -885,18 +909,25 @@ def edit_event(event_id):
                     parsed_date = datetime.strptime(event_date, "%Y-%m-%dT%H:%M")
                     if parsed_date <= datetime.now():
                         error_message = "A data do evento deve estar no futuro."
+                    parsed_end_date = datetime.strptime(
+                        event_end_date, "%Y-%m-%dT%H:%M"
+                    )
+                    if parsed_end_date <= parsed_date:
+                        error_message = "O término do evento deve ser depois do início."
                 except ValueError:
-                    error_message = "Informe uma data e horário válidos."
+                    error_message = "Informe as datas e horários de início e término."
 
             if not error_message:
                 cursor.execute(
                     "UPDATE eventos SET nome = %s, descricao = %s, data_hora = %s, "
+                    "data_hora_fim = %s, "
                     "local = %s, clube_id = %s, organizacao = %s "
                     "WHERE id = %s",
                     (
                         event_name,
                         description,
                         parsed_date,
+                        parsed_end_date,
                         location,
                         int(selected_club) if event_type == "clube" else None,
                         organization_name if event_type == "organizacao" else None,
@@ -916,6 +947,7 @@ def edit_event(event_id):
             nome=event_name,
             descricao=description,
             data_hora=event_date,
+            data_hora_fim=event_end_date,
             local=location,
             clube_selecionado=selected_club,
             modo_evento=event_type,
@@ -1037,7 +1069,7 @@ def list_clubs():
         query = (
             "SELECT clubes.id, clubes.responsavel_id, clubes.nome, clubes.descricao, clubes.categoria, "
             "clubes.imagem_mimetype, "
-            "clubes.local, clubes.horarios, clubes.dias_reuniao, "
+            "clubes.local, clubes.horarios, clubes.horario_fim, clubes.dias_reuniao, "
             "usuarios.nome AS responsavel, "
             "(SELECT COUNT(*) FROM membros_clubes "
             "WHERE membros_clubes.clube_id = clubes.id) AS total_membros, "
@@ -1160,13 +1192,13 @@ def edit_club(club_id):
         cursor = connection.cursor(dictionary=True)
         if is_admin():
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios, dias_reuniao, imagem_mimetype "
+                "SELECT nome, descricao, categoria, local, horarios, horario_fim, dias_reuniao, imagem_mimetype "
                 "FROM clubes WHERE id = %s",
                 (club_id,),
             )
         else:
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios, dias_reuniao, imagem_mimetype "
+                "SELECT nome, descricao, categoria, local, horarios, horario_fim, dias_reuniao, imagem_mimetype "
                 "FROM clubes WHERE id = %s",
                 (club_id,),
             )
@@ -1183,6 +1215,9 @@ def edit_club(club_id):
         new_category = request.form.get("nova_categoria", "").strip()
         location = request.form.get("local", club["local"]).strip()
         schedule = request.form.get("horarios", club["horarios"]).strip()
+        schedule_end = request.form.get(
+            "horario_fim", club["horario_fim"] or ""
+        ).strip()
         selected_days = (
             request.form.getlist("dias_reuniao")
             if request.method == "POST"
@@ -1209,7 +1244,11 @@ def edit_club(club_id):
                 elif not location or len(location) > 180:
                     error_message = "Informe um local com até 180 caracteres."
                 elif not schedule or len(schedule) > 180:
-                    error_message = "Informe os horários com até 180 caracteres."
+                    error_message = "Informe o horário de início."
+                elif not schedule_end:
+                    error_message = "Informe o horário de término das reuniões."
+                elif not is_valid_time_range(schedule, schedule_end):
+                    error_message = "O término das reuniões deve ser depois do início."
                 elif not meeting_days:
                     error_message = "Selecione ao menos um dia para as reuniões."
 
@@ -1230,7 +1269,7 @@ def edit_club(club_id):
                 if is_admin():
                     cursor.execute(
                         "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
-                        "local = %s, horarios = %s, dias_reuniao = %s"
+                        "local = %s, horarios = %s, horario_fim = %s, dias_reuniao = %s"
                         + image_update
                         + " WHERE id = %s",
                         (
@@ -1239,6 +1278,7 @@ def edit_club(club_id):
                             category,
                             location,
                             schedule,
+                            schedule_end,
                             meeting_days,
                             *image_parameters,
                             club_id,
@@ -1247,7 +1287,7 @@ def edit_club(club_id):
                 else:
                     cursor.execute(
                         "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
-                        "local = %s, horarios = %s, dias_reuniao = %s" + image_update
+                        "local = %s, horarios = %s, horario_fim = %s, dias_reuniao = %s" + image_update
                         + " WHERE id = %s",
                         (
                             name,
@@ -1255,6 +1295,7 @@ def edit_club(club_id):
                             category,
                             location,
                             schedule,
+                            schedule_end,
                             meeting_days,
                             *image_parameters,
                             club_id,
@@ -1271,6 +1312,7 @@ def edit_club(club_id):
             categoria=category,
             local=location,
             horarios=schedule,
+            horario_fim=schedule_end,
             dias_da_semana=MEETING_DAYS,
             dias_selecionados=selected_days,
             clube_id=club_id,
@@ -1336,6 +1378,7 @@ def create_club():
     new_category = request.form.get("nova_categoria", "").strip()
     location = request.form.get("local", "").strip()
     schedule = request.form.get("horarios", "").strip()
+    schedule_end = request.form.get("horario_fim", "").strip()
     selected_days = request.form.getlist("dias_reuniao") if request.method == "POST" else []
     meeting_days = normalize_meeting_days(selected_days)
     responsible_ids = request.form.getlist("responsavel_ids")
@@ -1376,8 +1419,12 @@ def create_club():
                     error_message = "Selecione uma categoria."
                 elif not location or len(location) > 180:
                     error_message = "Informe um local com até 180 caracteres."
-                elif not schedule or len(schedule) > 180:
-                    error_message = "Informe os horários com até 180 caracteres."
+                elif not schedule:
+                    error_message = "Informe o horário de início."
+                elif not schedule_end:
+                    error_message = "Informe o horário de término das reuniões."
+                elif not is_valid_time_range(schedule, schedule_end):
+                    error_message = "O término das reuniões deve ser depois do início."
                 elif not meeting_days:
                     error_message = "Selecione ao menos um dia para as reuniões."
 
@@ -1401,15 +1448,16 @@ def create_club():
             if not error_message:
                 cursor.execute(
                     "INSERT INTO clubes "
-                    "(nome, descricao, categoria, local, horarios, dias_reuniao, responsavel_id, "
+                    "(nome, descricao, categoria, local, horarios, horario_fim, dias_reuniao, responsavel_id, "
                     "imagem_dados, imagem_mimetype) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         name,
                         description,
                         category,
                         location,
                         schedule,
+                        schedule_end,
                         meeting_days,
                         responsible_id,
                         image_data,
@@ -1440,6 +1488,7 @@ def create_club():
             categoria=category,
             local=location,
             horarios=schedule,
+            horario_fim=schedule_end,
             dias_da_semana=MEETING_DAYS,
             dias_selecionados=selected_days,
             responsavel_id=responsible_id,
@@ -1458,6 +1507,7 @@ def create_club():
             categoria=category,
             local=location,
             horarios=schedule,
+            horario_fim=schedule_end,
             dias_da_semana=MEETING_DAYS,
             dias_selecionados=selected_days,
             responsavel_id=responsible_id,
@@ -1582,7 +1632,7 @@ def admin_dashboard():
                     "A tabela responsaveis_clubes ainda não está disponível."
                 )
         cursor.execute(
-            "SELECT eventos.id, eventos.nome, eventos.data_hora, eventos.local, "
+            "SELECT eventos.id, eventos.nome, eventos.data_hora, eventos.data_hora_fim, eventos.local, "
             "eventos.organizacao, eventos.clube_id, clubes.nome AS clube "
             "FROM eventos LEFT JOIN clubes ON clubes.id = eventos.clube_id "
             "ORDER BY eventos.data_hora DESC"

@@ -46,6 +46,7 @@ class Clube(db.Model):
     categoria = db.Column(String(80), nullable=False)
     local = db.Column(String(180), nullable=False)
     horarios = db.Column(String(180), nullable=False)
+    horario_fim = db.Column(String(5))
     dias_reuniao = db.Column(String(64), nullable=False, default="", server_default="")
     imagem_dados = db.Column(LargeBinary().with_variant(LONGBLOB(), "mysql"))
     imagem_mimetype = db.Column(String(32))
@@ -101,6 +102,7 @@ class Evento(db.Model):
     nome = db.Column(String(120), nullable=False)
     descricao = db.Column(db.Text, nullable=False)
     data_hora = db.Column(db.DateTime, nullable=False)
+    data_hora_fim = db.Column(db.DateTime)
     local = db.Column(String(180), nullable=False)
     organizacao = db.Column(String(180))
     responsavel_id = db.Column(

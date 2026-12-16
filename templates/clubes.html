@@ -33,7 +33,7 @@
                     <div class="club-card__meta"><span class="tag">{{ clube.categoria }}</span><span class="tag tag--gold">{{ clube.total_membros }} membros</span></div>
                     <h2><a href="{{ url_for('club_detail', club_id=clube.id) }}">{{ clube.nome }}</a></h2>
                     <p class="club-card__description">{{ clube.descricao }}</p>
-                    <p class="club-card__facts"><span>Local: {{ clube.local }}</span><span>Dias: {{ clube.dias_reuniao_texto or 'A definir' }}</span><span>Horário: {{ clube.horarios }}</span><span>Responsável: {{ clube.responsavel }}</span></p>
+                    <p class="club-card__facts"><span>Local: {{ clube.local }}</span><span>Dias: {{ clube.dias_reuniao_texto or 'A definir' }}</span><span>Horário: {{ clube.horarios }}{% if clube.horario_fim %} às {{ clube.horario_fim }}{% endif %}</span><span>Responsável: {{ clube.responsavel }}</span></p>
                     <div class="club-card__actions">
                         {% if session.get('tipo') == 'administrador' %}
                             <a class="button button--small button--quiet" href="{{ url_for('edit_club', club_id=clube.id) }}">Editar como admin</a>

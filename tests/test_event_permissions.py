@@ -65,6 +65,7 @@ class PresenceCursor:
                 "nome": "Feira",
                 "descricao": "Descrição",
                 "data_hora": __import__("datetime").datetime(2027, 1, 1, 14, 0),
+                "data_hora_fim": __import__("datetime").datetime(2027, 1, 1, 16, 0),
                 "local": "Auditório",
                 "organizacao": "IFRN",
                 "responsavel_id": self.responsible_id,

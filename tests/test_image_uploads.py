@@ -101,6 +101,7 @@ class ImageUploadTests(unittest.TestCase):
                     "categoria": "Esporte",
                     "local": "Laboratório",
                     "horarios": "14:00",
+                    "horario_fim": "16:00",
                     "dias_reuniao": ["segunda", "quarta"],
                     "imagem": (io.BytesIO(PNG_IMAGE), "clube.png"),
                 },
@@ -113,8 +114,8 @@ class ImageUploadTests(unittest.TestCase):
             if statement.lstrip().lower().startswith("insert into clubes")
         )
         self.assertIn("imagem_dados", insert[0])
-        self.assertEqual(insert[1][7:], (PNG_IMAGE, "image/png"))
-        self.assertEqual(insert[1][5], "segunda,quarta")
+        self.assertEqual(insert[1][8:], (PNG_IMAGE, "image/png"))
+        self.assertEqual(insert[1][6], "segunda,quarta")
         self.assertTrue(connection.committed)
 
     def test_new_category_is_saved_and_reuses_existing_spelling(self):
@@ -129,6 +130,7 @@ class ImageUploadTests(unittest.TestCase):
                     "nova_categoria": "  dAnÇa ",
                     "local": "Auditório",
                     "horarios": "14:00",
+                    "horario_fim": "16:00",
                     "dias_reuniao": ["terca"],
                 },
             )
@@ -154,6 +156,7 @@ class ImageUploadTests(unittest.TestCase):
                     "nova_categoria": "Tecnologia",
                     "local": "Laboratório",
                     "horarios": "14:00",
+                    "horario_fim": "16:00",
                     "dias_reuniao": ["sexta"],
                 },
             )
@@ -172,12 +175,39 @@ class ImageUploadTests(unittest.TestCase):
                     "categoria": "Esporte",
                     "local": "Laboratório",
                     "horarios": "14:00",
+                    "horario_fim": "16:00",
                 },
             )
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("Selecione ao menos um dia para as reuniões.".encode(), response.data)
         self.assertFalse(connection.committed)
+
+    def test_club_meeting_end_must_be_after_start(self):
+        connection = FakeConnection()
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post(
+                "/clubes/novo",
+                data={
+                    "nome": "Clube com horário inválido",
+                    "descricao": "Descrição.",
+                    "categoria": "Esporte",
+                    "local": "Laboratório",
+                    "horarios": "16:00",
+                    "horario_fim": "14:00",
+                    "dias_reuniao": ["segunda"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(
+            "O término das reuniões deve ser depois do início.".encode(),
+            response.data,
+        )
+        self.assertFalse(
+            any(statement.lstrip().lower().startswith("insert into clubes")
+                for statement, _parameters in connection.fake_cursor.statements)
+        )
 
     def test_responsible_can_publish_image_without_text(self):
         connection = FakeConnection()

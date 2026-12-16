@@ -54,10 +54,12 @@ class EventCreationTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["usuario_id"] = 5
             session["tipo"] = "responsavel"
+        event_start = datetime.now() + timedelta(days=2)
         self.event_data = {
             "nome": "Mostra cultural",
             "descricao": "Atividade aberta à comunidade.",
-            "data_hora": (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"),
+            "data_hora": event_start.strftime("%Y-%m-%dT%H:%M"),
+            "data_hora_fim": (event_start + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
             "local": "Auditório",
         }
 
@@ -72,8 +74,12 @@ class EventCreationTests(unittest.TestCase):
             response = self.client.post("/eventos/novo", data=data)
 
         self.assertEqual(response.status_code, 302)
+        self.assertGreater(
+            connection.fake_cursor.insert_parameters[3],
+            connection.fake_cursor.insert_parameters[2],
+        )
         self.assertEqual(
-            connection.fake_cursor.insert_parameters[4:],
+            connection.fake_cursor.insert_parameters[5:],
             (None, "Grêmio estudantil", 5),
         )
         self.assertTrue(connection.committed)
@@ -89,7 +95,7 @@ class EventCreationTests(unittest.TestCase):
             response = self.client.post("/eventos/novo", data=data)
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(connection.fake_cursor.insert_parameters[4:], (8, None, 5))
+        self.assertEqual(connection.fake_cursor.insert_parameters[5:], (8, None, 5))
         self.assertTrue(connection.committed)
 
     def test_external_organization_name_is_required(self):
@@ -101,6 +107,21 @@ class EventCreationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIsNone(connection.fake_cursor.insert_parameters)
         self.assertFalse(connection.committed)
+
+    def test_event_end_must_be_after_start(self):
+        connection = FakeConnection([])
+        data = {
+            **self.event_data,
+            "data_hora_fim": self.event_data["data_hora"],
+            "tipo_vinculo": "organizacao",
+            "organizacao": "Grêmio estudantil",
+        }
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post("/eventos/novo", data=data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("O término do evento deve ser depois do início.".encode(), response.data)
+        self.assertIsNone(connection.fake_cursor.insert_parameters)
 
 
 if __name__ == "__main__":

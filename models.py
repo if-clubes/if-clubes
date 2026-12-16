@@ -25,6 +25,17 @@ class Usuario(db.Model):
     criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
 
 
+class Categoria(db.Model):
+    __tablename__ = "categorias"
+    __table_args__ = (
+        UniqueConstraint("nome_normalizado", name="uq_categorias_nome_normalizado"),
+    )
+
+    id = db.Column(id_type(), primary_key=True, autoincrement=True)
+    nome = db.Column(String(80), nullable=False)
+    nome_normalizado = db.Column(String(320), nullable=False)
+
+
 class Clube(db.Model):
     __tablename__ = "clubes"
     __table_args__ = (Index("idx_clubes_nome", "nome"), Index("idx_clubes_categoria", "categoria"))
@@ -35,6 +46,7 @@ class Clube(db.Model):
     categoria = db.Column(String(80), nullable=False)
     local = db.Column(String(180), nullable=False)
     horarios = db.Column(String(180), nullable=False)
+    dias_reuniao = db.Column(String(64), nullable=False, default="", server_default="")
     imagem_dados = db.Column(LargeBinary().with_variant(LONGBLOB(), "mysql"))
     imagem_mimetype = db.Column(String(32))
     responsavel_id = db.Column(
@@ -74,8 +86,14 @@ class Evento(db.Model):
     descricao = db.Column(db.Text, nullable=False)
     data_hora = db.Column(db.DateTime, nullable=False)
     local = db.Column(String(180), nullable=False)
+    organizacao = db.Column(String(180))
+    responsavel_id = db.Column(
+        id_type(),
+        ForeignKey("usuarios.id", ondelete="CASCADE", name="fk_eventos_responsavel"),
+        nullable=False,
+    )
     clube_id = db.Column(
-        id_type(), ForeignKey("clubes.id", ondelete="CASCADE", name="fk_eventos_clube"), nullable=False
+        id_type(), ForeignKey("clubes.id", ondelete="CASCADE", name="fk_eventos_clube"), nullable=True
     )
     criado_em = db.Column(db.DateTime, nullable=False, server_default=func.current_timestamp())
 

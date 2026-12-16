@@ -22,6 +22,8 @@ flask --app app db upgrade
 
 Essa migration também adiciona armazenamento de imagens de clubes e publicações ao banco de dados. Imagens PNG, JPEG, GIF e WebP de até 5 MB são aceitas.
 
+As categorias iniciais são Esporte, Dança e Musical. Novas categorias ficam disponíveis para os próximos cadastros; nomes repetidos por diferenças de maiúsculas, espaços ou acentos são tratados como a mesma categoria. O cadastro de clubes também permite selecionar os dias recorrentes de reunião.
+
 Inicie o servidor local:
 
 ```bat

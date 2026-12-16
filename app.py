@@ -2,6 +2,7 @@ from datetime import datetime
 from io import BytesIO
 import os
 import re
+import unicodedata
 
 import mysql.connector
 from dotenv import load_dotenv
@@ -19,6 +20,16 @@ from models import Comentario, Clube, Evento, MembroClube, PresencaEvento, Publi
 DATABASE_ERRORS = (SQLAlchemyError, mysql.connector.Error)
 INTEGRITY_ERRORS = (IntegrityError, mysql.connector.IntegrityError)
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
+CREATE_CATEGORY_VALUE = "__criar_categoria__"
+MEETING_DAYS = (
+    ("segunda", "Segunda-feira"),
+    ("terca", "Terça-feira"),
+    ("quarta", "Quarta-feira"),
+    ("quinta", "Quinta-feira"),
+    ("sexta", "Sexta-feira"),
+    ("sabado", "Sábado"),
+    ("domingo", "Domingo"),
+)
 ALLOWED_IMAGE_SIGNATURES = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"\xff\xd8\xff", "image/jpeg"),
@@ -83,6 +94,66 @@ def is_unique_violation(error):
         or getattr(original_error, "sqlite_errorname", None)
         in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY")
     )
+
+
+def normalize_category_name(name):
+    decomposed = unicodedata.normalize("NFKD", name).casefold()
+    without_accents = "".join(
+        character for character in decomposed if not unicodedata.combining(character)
+    )
+    return " ".join(without_accents.split())
+
+
+def get_club_categories(cursor):
+    cursor.execute("SELECT nome FROM categorias ORDER BY nome")
+    return [row["nome"] for row in cursor.fetchall()]
+
+
+def resolve_club_category(cursor, selected_category, new_category):
+    if selected_category == CREATE_CATEGORY_VALUE:
+        category_name = " ".join(new_category.split())
+        if not category_name or len(category_name) > 80:
+            return None, "Informe uma nova categoria com até 80 caracteres."
+        normalized_name = normalize_category_name(category_name)
+        if not normalized_name or len(normalized_name) > 320:
+            return None, "Informe um nome válido para a categoria."
+        cursor.execute(
+            "INSERT IGNORE INTO categorias (nome, nome_normalizado) VALUES (%s, %s)",
+            (category_name, normalized_name),
+        )
+    else:
+        if not selected_category:
+            return None, "Selecione uma categoria."
+        normalized_name = normalize_category_name(selected_category)
+
+    cursor.execute(
+        "SELECT nome FROM categorias WHERE nome_normalizado = %s",
+        (normalized_name,),
+    )
+    category = cursor.fetchone()
+    if category is None:
+        if selected_category == CREATE_CATEGORY_VALUE:
+            return None, "Não foi possível registrar a nova categoria."
+        return None, "Selecione uma categoria disponível ou crie uma nova."
+    return category["nome"], None
+
+
+def normalize_meeting_days(selected_days):
+    valid_days = {code for code, _label in MEETING_DAYS}
+    if not selected_days or any(day not in valid_days for day in selected_days):
+        return ""
+    selected = set(selected_days)
+    return ",".join(code for code, _label in MEETING_DAYS if code in selected)
+
+
+def selected_meeting_days(value):
+    selected = set((value or "").split(","))
+    return [code for code, _label in MEETING_DAYS if code in selected]
+
+
+def label_meeting_days(value):
+    selected = set((value or "").split(","))
+    return ", ".join(label for code, label in MEETING_DAYS if code in selected)
 
 
 def is_admin():
@@ -358,7 +429,8 @@ def club_detail(club_id):
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             "SELECT clubes.id, clubes.nome, clubes.descricao, clubes.categoria, "
-            "clubes.local, clubes.horarios, clubes.responsavel_id, clubes.imagem_mimetype, "
+            "clubes.local, clubes.horarios, clubes.dias_reuniao, "
+            "clubes.responsavel_id, clubes.imagem_mimetype, "
             "usuarios.nome AS responsavel "
             "FROM clubes JOIN usuarios ON usuarios.id = clubes.responsavel_id "
             "WHERE clubes.id = %s",
@@ -367,6 +439,7 @@ def club_detail(club_id):
         club = cursor.fetchone()
         if club is None:
             return "Clube não encontrado.", 404
+        club["dias_reuniao_texto"] = label_meeting_days(club["dias_reuniao"])
 
         cursor.execute(
             "SELECT usuarios.nome "
@@ -523,13 +596,14 @@ def list_events():
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             "SELECT eventos.id, eventos.nome, eventos.descricao, eventos.data_hora, "
-            "eventos.local, clubes.nome AS clube, "
+            "eventos.local, COALESCE(eventos.organizacao, clubes.nome) AS organizacao, "
+            "eventos.responsavel_id, "
             "(SELECT COUNT(*) FROM presencas_eventos "
             "WHERE presencas_eventos.evento_id = eventos.id) AS total_confirmados, "
             "EXISTS (SELECT 1 FROM presencas_eventos "
             "WHERE presencas_eventos.evento_id = eventos.id "
             "AND presencas_eventos.usuario_id = %s) AS usuario_confirmou "
-            "FROM eventos JOIN clubes ON clubes.id = eventos.clube_id "
+            "FROM eventos LEFT JOIN clubes ON clubes.id = eventos.clube_id "
             "ORDER BY eventos.data_hora",
             (session.get("usuario_id", 0),),
         )
@@ -563,6 +637,8 @@ def create_event():
     event_date = request.form.get("data_hora", "").strip()
     location = request.form.get("local", "").strip()
     selected_club = request.form.get("clube_id", "").strip()
+    event_type = request.form.get("tipo_vinculo", "").strip()
+    organization_name = request.form.get("organizacao", "").strip()
     error_message = None
 
     try:
@@ -574,6 +650,10 @@ def create_event():
         )
         clubes = cursor.fetchall()
         owned_club_ids = {str(club["id"]) for club in clubes}
+        if not event_type:
+            event_type = "clube" if clubes else "organizacao"
+        if not selected_club and clubes and request.method == "GET":
+            selected_club = str(clubes[0]["id"])
 
         if request.method == "POST":
             if not event_name or len(event_name) > 120:
@@ -582,8 +662,14 @@ def create_event():
                 error_message = "Informe uma descrição com até 5000 caracteres."
             elif not location or len(location) > 180:
                 error_message = "Informe um local com até 180 caracteres."
-            elif selected_club not in owned_club_ids:
+            elif event_type == "clube" and selected_club not in owned_club_ids:
                 error_message = "Selecione um clube que você administra."
+            elif event_type == "organizacao" and (
+                not organization_name or len(organization_name) > 180
+            ):
+                error_message = "Informe uma organização com até 180 caracteres."
+            elif event_type not in ("clube", "organizacao"):
+                error_message = "Selecione um clube ou uma organização externa."
             else:
                 try:
                     parsed_date = datetime.strptime(event_date, "%Y-%m-%dT%H:%M")
@@ -594,9 +680,18 @@ def create_event():
 
             if request.method == "POST" and not error_message:
                 cursor.execute(
-                    "INSERT INTO eventos (nome, descricao, data_hora, local, clube_id) "
-                    "VALUES (%s, %s, %s, %s, %s)",
-                    (event_name, description, parsed_date, location, int(selected_club)),
+                    "INSERT INTO eventos "
+                    "(nome, descricao, data_hora, local, clube_id, organizacao, responsavel_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        event_name,
+                        description,
+                        parsed_date,
+                        location,
+                        int(selected_club) if event_type == "clube" else None,
+                        organization_name if event_type == "organizacao" else None,
+                        session["usuario_id"],
+                    ),
                 )
                 connection.commit()
                 return redirect(url_for("list_events"))
@@ -612,6 +707,8 @@ def create_event():
             data_hora=event_date,
             local=location,
             clube_selecionado=selected_club,
+            modo_evento=event_type,
+            organizacao=organization_name,
         ), status_code
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao cadastrar evento")
@@ -679,6 +776,43 @@ def cancel_event_presence(event_id):
             connection.close()
 
 
+@app.post("/eventos/<int:event_id>/excluir")
+def delete_event(event_id):
+    if not session.get("usuario_id"):
+        return redirect(url_for("login"))
+    if not is_admin() and session.get("tipo") != "responsavel":
+        return "Somente responsáveis ou administradores podem excluir eventos.", 403
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT id, responsavel_id FROM eventos WHERE id = %s",
+            (event_id,),
+        )
+        event = cursor.fetchone()
+        if event is None:
+            return "Evento não encontrado.", 404
+        if not is_admin() and session["usuario_id"] != event[1]:
+            return "Você não pode excluir eventos de outro clube.", 403
+
+        cursor.execute("DELETE FROM eventos WHERE id = %s", (event_id,))
+        if cursor.rowcount == 0:
+            return "Evento não encontrado.", 404
+        connection.commit()
+        return redirect(url_for("list_events"))
+    except DATABASE_ERRORS:
+        app.logger.exception("Falha ao excluir evento")
+        return "Não foi possível excluir o evento agora.", 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None and connection.is_connected():
+            connection.close()
+
+
 @app.get("/clubes")
 def list_clubs():
     connection = None
@@ -691,7 +825,8 @@ def list_clubs():
         query = (
             "SELECT clubes.id, clubes.responsavel_id, clubes.nome, clubes.descricao, clubes.categoria, "
             "clubes.imagem_mimetype, "
-            "clubes.local, clubes.horarios, usuarios.nome AS responsavel, "
+            "clubes.local, clubes.horarios, clubes.dias_reuniao, "
+            "usuarios.nome AS responsavel, "
             "(SELECT COUNT(*) FROM membros_clubes "
             "WHERE membros_clubes.clube_id = clubes.id) AS total_membros, "
             "EXISTS (SELECT 1 FROM membros_clubes "
@@ -716,8 +851,9 @@ def list_clubs():
         query += "ORDER BY clubes.nome"
         cursor.execute(query, tuple(parameters))
         clubs = cursor.fetchall()
-        cursor.execute("SELECT DISTINCT categoria FROM clubes ORDER BY categoria")
-        categories = [row["categoria"] for row in cursor.fetchall()]
+        for club in clubs:
+            club["dias_reuniao_texto"] = label_meeting_days(club["dias_reuniao"])
+        categories = get_club_categories(cursor)
         return render_template(
             "clubes.html",
             clubes=clubs,
@@ -812,13 +948,13 @@ def edit_club(club_id):
         cursor = connection.cursor(dictionary=True)
         if is_admin():
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios, imagem_mimetype "
+                "SELECT nome, descricao, categoria, local, horarios, dias_reuniao, imagem_mimetype "
                 "FROM clubes WHERE id = %s",
                 (club_id,),
             )
         else:
             cursor.execute(
-                "SELECT nome, descricao, categoria, local, horarios, imagem_mimetype "
+                "SELECT nome, descricao, categoria, local, horarios, dias_reuniao, imagem_mimetype "
                 "FROM clubes WHERE id = %s AND responsavel_id = %s",
                 (club_id, session["usuario_id"]),
             )
@@ -826,30 +962,49 @@ def edit_club(club_id):
         if club is None:
             return "Clube não encontrado.", 404
 
+        categories = get_club_categories(cursor)
         name = request.form.get("nome", club["nome"]).strip()
         description = request.form.get("descricao", club["descricao"]).strip()
         category = request.form.get("categoria", club["categoria"]).strip()
+        new_category = request.form.get("nova_categoria", "").strip()
         location = request.form.get("local", club["local"]).strip()
         schedule = request.form.get("horarios", club["horarios"]).strip()
+        selected_days = (
+            request.form.getlist("dias_reuniao")
+            if request.method == "POST"
+            else selected_meeting_days(club["dias_reuniao"])
+        )
+        meeting_days = (
+            normalize_meeting_days(selected_days)
+            if request.method == "POST"
+            else club["dias_reuniao"]
+        )
         image_data, image_mimetype, error_message = (
             get_uploaded_image("imagem") if request.method == "POST" else (None, None, None)
         )
         remove_image = request.form.get("remover_imagem") == "sim"
 
         if request.method == "POST":
-            if error_message:
-                pass
-            elif not name or len(name) > 120:
-                error_message = "Informe um nome com até 120 caracteres."
-            elif not description or len(description) > 5000:
-                error_message = "Informe uma descrição com até 5000 caracteres."
-            elif not category or len(category) > 80:
-                error_message = "Informe uma categoria com até 80 caracteres."
-            elif not location or len(location) > 180:
-                error_message = "Informe um local com até 180 caracteres."
-            elif not schedule or len(schedule) > 180:
-                error_message = "Informe os horários com até 180 caracteres."
-            else:
+            if not error_message:
+                if not name or len(name) > 120:
+                    error_message = "Informe um nome com até 120 caracteres."
+                elif not description or len(description) > 5000:
+                    error_message = "Informe uma descrição com até 5000 caracteres."
+                elif not category:
+                    error_message = "Selecione uma categoria."
+                elif not location or len(location) > 180:
+                    error_message = "Informe um local com até 180 caracteres."
+                elif not schedule or len(schedule) > 180:
+                    error_message = "Informe os horários com até 180 caracteres."
+                elif not meeting_days:
+                    error_message = "Selecione ao menos um dia para as reuniões."
+
+            if not error_message:
+                category, error_message = resolve_club_category(
+                    cursor, category, new_category
+                )
+
+            if not error_message:
                 image_update = ""
                 image_parameters = []
                 if image_data is not None:
@@ -861,13 +1016,24 @@ def edit_club(club_id):
                 if is_admin():
                     cursor.execute(
                         "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
-                        "local = %s, horarios = %s" + image_update + " WHERE id = %s",
-                        (name, description, category, location, schedule, *image_parameters, club_id),
+                        "local = %s, horarios = %s, dias_reuniao = %s"
+                        + image_update
+                        + " WHERE id = %s",
+                        (
+                            name,
+                            description,
+                            category,
+                            location,
+                            schedule,
+                            meeting_days,
+                            *image_parameters,
+                            club_id,
+                        ),
                     )
                 else:
                     cursor.execute(
                         "UPDATE clubes SET nome = %s, descricao = %s, categoria = %s, "
-                        "local = %s, horarios = %s" + image_update
+                        "local = %s, horarios = %s, dias_reuniao = %s" + image_update
                         + " WHERE id = %s AND responsavel_id = %s",
                         (
                             name,
@@ -875,6 +1041,7 @@ def edit_club(club_id):
                             category,
                             location,
                             schedule,
+                            meeting_days,
                             *image_parameters,
                             club_id,
                             session["usuario_id"],
@@ -891,8 +1058,12 @@ def edit_club(club_id):
             categoria=category,
             local=location,
             horarios=schedule,
+            dias_da_semana=MEETING_DAYS,
+            dias_selecionados=selected_days,
             clube_id=club_id,
             tem_imagem=bool(club["imagem_mimetype"]),
+            categorias=categories,
+            nova_categoria=new_category,
         ), 400 if error_message else 200
     except DATABASE_ERRORS:
         app.logger.exception("Falha ao editar clube")
@@ -950,8 +1121,11 @@ def create_club():
     name = request.form.get("nome", "").strip()
     description = request.form.get("descricao", "").strip()
     category = request.form.get("categoria", "").strip()
+    new_category = request.form.get("nova_categoria", "").strip()
     location = request.form.get("local", "").strip()
     schedule = request.form.get("horarios", "").strip()
+    selected_days = request.form.getlist("dias_reuniao") if request.method == "POST" else []
+    meeting_days = normalize_meeting_days(selected_days)
     responsible_id = request.form.get("responsavel_id", "").strip()
     image_data, image_mimetype, error_message = (
         get_uploaded_image("imagem") if request.method == "POST" else (None, None, None)
@@ -960,9 +1134,11 @@ def create_club():
     connection = None
     cursor = None
     responsibles = []
+    categories = []
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+        categories = get_club_categories(cursor)
 
         if is_admin():
             cursor.execute(
@@ -976,19 +1152,21 @@ def create_club():
             responsible_id = str(session["usuario_id"])
 
         if request.method == "POST":
-            if error_message:
-                pass
-            elif not name or len(name) > 120:
-                error_message = "Informe um nome com até 120 caracteres."
-            elif not description or len(description) > 5000:
-                error_message = "Informe uma descrição com até 5000 caracteres."
-            elif not category or len(category) > 80:
-                error_message = "Informe uma categoria com até 80 caracteres."
-            elif not location or len(location) > 180:
-                error_message = "Informe um local com até 180 caracteres."
-            elif not schedule or len(schedule) > 180:
-                error_message = "Informe os horários com até 180 caracteres."
-            else:
+            if not error_message:
+                if not name or len(name) > 120:
+                    error_message = "Informe um nome com até 120 caracteres."
+                elif not description or len(description) > 5000:
+                    error_message = "Informe uma descrição com até 5000 caracteres."
+                elif not category:
+                    error_message = "Selecione uma categoria."
+                elif not location or len(location) > 180:
+                    error_message = "Informe um local com até 180 caracteres."
+                elif not schedule or len(schedule) > 180:
+                    error_message = "Informe os horários com até 180 caracteres."
+                elif not meeting_days:
+                    error_message = "Selecione ao menos um dia para as reuniões."
+
+            if not error_message:
                 cursor.execute(
                     "SELECT id FROM usuarios "
                     "WHERE id = %s AND tipo IN ('responsavel', 'administrador')",
@@ -996,27 +1174,34 @@ def create_club():
                 )
                 if cursor.fetchone() is None:
                     error_message = "Selecione um responsável válido."
-                else:
-                    cursor.execute(
-                        "INSERT INTO clubes "
-                        "(nome, descricao, categoria, local, horarios, responsavel_id, "
-                        "imagem_dados, imagem_mimetype) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                        (
-                            name,
-                            description,
-                            category,
-                            location,
-                            schedule,
-                            responsible_id,
-                            image_data,
-                            image_mimetype,
-                        ),
-                    )
-                    connection.commit()
-                    if is_admin():
-                        return redirect(url_for("admin_dashboard", sucesso="Clube criado com sucesso."))
-                    return redirect(url_for("list_clubs"))
+
+            if not error_message:
+                category, error_message = resolve_club_category(
+                    cursor, category, new_category
+                )
+
+            if not error_message:
+                cursor.execute(
+                    "INSERT INTO clubes "
+                    "(nome, descricao, categoria, local, horarios, dias_reuniao, responsavel_id, "
+                    "imagem_dados, imagem_mimetype) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        name,
+                        description,
+                        category,
+                        location,
+                        schedule,
+                        meeting_days,
+                        responsible_id,
+                        image_data,
+                        image_mimetype,
+                    ),
+                )
+                connection.commit()
+                if is_admin():
+                    return redirect(url_for("admin_dashboard", sucesso="Clube criado com sucesso."))
+                return redirect(url_for("list_clubs"))
 
         status_code = 400 if error_message else 200
         if error_message == "Não foi possível salvar o clube no banco de dados.":
@@ -1029,8 +1214,12 @@ def create_club():
             categoria=category,
             local=location,
             horarios=schedule,
+            dias_da_semana=MEETING_DAYS,
+            dias_selecionados=selected_days,
             responsavel_id=responsible_id,
             responsaveis=responsibles,
+            categorias=categories,
+            nova_categoria=new_category,
             clube_id=None,
         ), status_code
     except DATABASE_ERRORS:
@@ -1043,8 +1232,12 @@ def create_club():
             categoria=category,
             local=location,
             horarios=schedule,
+            dias_da_semana=MEETING_DAYS,
+            dias_selecionados=selected_days,
             responsavel_id=responsible_id,
             responsaveis=responsibles,
+            categorias=categories,
+            nova_categoria=new_category,
             clube_id=None,
         ), 503
     finally:

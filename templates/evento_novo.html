@@ -4,27 +4,53 @@
 
 {% block content %}
     <section class="form-layout">
-        <header class="form-intro"><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>Cadastrar evento</h1><p>Divulgue uma atividade para a comunidade do clube.</p></header>
+        <header class="form-intro"><span class="eyebrow">IFRN · CAMPUS CEARÁ-MIRIM</span><h1>Cadastrar evento</h1><p>Divulgue uma atividade de um clube ou de outra organização.</p></header>
         <div class="form-panel">
             {% if error_message %}<p class="alert" role="alert">{{ error_message }}</p>{% endif %}
-            {% if sem_clubes %}
-                <p class="empty-state">Você precisa cadastrar um clube antes de criar um evento.</p>
-                <a class="button" href="{{ url_for('create_club') }}">Cadastrar clube</a>
-            {% else %}
-                <form class="form-grid" action="{{ url_for('create_event') }}" method="post">
-                    <div class="field field--wide"><label for="nome">Nome do evento</label><input id="nome" name="nome" type="text" maxlength="120" value="{{ nome }}" required></div>
-                    <div class="field field--wide"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="5000" required>{{ descricao }}</textarea></div>
-                    <div class="field"><label for="data_hora">Data e horário</label><input id="data_hora" name="data_hora" type="datetime-local" value="{{ data_hora }}" required></div>
-                    <div class="field"><label for="local">Local</label><input id="local" name="local" type="text" maxlength="180" value="{{ local }}" required></div>
-                    <div class="field field--wide">
-                        <label for="clube_id">Clube responsável</label>
-                        <select id="clube_id" name="clube_id" required>
-                            {% for clube in clubes %}<option value="{{ clube.id }}" {% if clube.id|string == clube_selecionado %}selected{% endif %}>{{ clube.nome }}</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-actions field--wide"><button type="submit">Salvar evento</button><a class="button button--quiet" href="{{ url_for('list_events') }}">Cancelar</a></div>
-                </form>
-            {% endif %}
+            <form class="form-grid" action="{{ url_for('create_event') }}" method="post">
+                <div class="field field--wide"><label for="nome">Nome do evento</label><input id="nome" name="nome" type="text" maxlength="120" value="{{ nome }}" required></div>
+                <div class="field field--wide"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="5000" required>{{ descricao }}</textarea></div>
+                <div class="field"><label for="data_hora">Data e horário</label><input id="data_hora" name="data_hora" type="datetime-local" value="{{ data_hora }}" required></div>
+                <div class="field"><label for="local">Local</label><input id="local" name="local" type="text" maxlength="180" value="{{ local }}" required></div>
+                <div class="field field--wide">
+                    <label for="tipo_vinculo">Organizador do evento</label>
+                    <select id="tipo_vinculo" name="tipo_vinculo" required>
+                        {% if clubes %}<option value="clube" {% if modo_evento == 'clube' %}selected{% endif %}>Um dos meus clubes</option>{% endif %}
+                        <option value="organizacao" {% if modo_evento == 'organizacao' %}selected{% endif %}>Organização externa a um clube</option>
+                    </select>
+                </div>
+                <div class="field field--wide" id="clube-field" {% if modo_evento != 'clube' %}hidden{% endif %}>
+                    <label for="clube_id">Clube</label>
+                    <select id="clube_id" name="clube_id" {% if modo_evento == 'clube' %}required{% endif %}>
+                        {% for clube in clubes %}<option value="{{ clube.id }}" {% if clube.id|string == clube_selecionado %}selected{% endif %}>{{ clube.nome }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="field field--wide" id="organizacao-field" {% if modo_evento != 'organizacao' %}hidden{% endif %}>
+                    <label for="organizacao">Nome da organização</label>
+                    <input id="organizacao" name="organizacao" type="text" maxlength="180" value="{{ organizacao }}" {% if modo_evento == 'organizacao' %}required{% endif %} placeholder="Ex.: Grêmio estudantil">
+                </div>
+                <div class="form-actions field--wide"><button type="submit">Salvar evento</button><a class="button button--quiet" href="{{ url_for('list_events') }}">Cancelar</a></div>
+            </form>
         </div>
     </section>
+    <script>
+        const eventTypeSelect = document.getElementById("tipo_vinculo");
+        const clubField = document.getElementById("clube-field");
+        const clubSelect = document.getElementById("clube_id");
+        const organizationField = document.getElementById("organizacao-field");
+        const organizationInput = document.getElementById("organizacao");
+
+        function updateEventOrganizerFields() {
+            const isClubEvent = eventTypeSelect.value === "clube";
+            clubField.hidden = !isClubEvent;
+            clubSelect.disabled = !isClubEvent;
+            clubSelect.required = isClubEvent;
+            organizationField.hidden = isClubEvent;
+            organizationInput.disabled = isClubEvent;
+            organizationInput.required = !isClubEvent;
+        }
+
+        eventTypeSelect.addEventListener("change", updateEventOrganizerFields);
+        updateEventOrganizerFields();
+    </script>
 {% endblock %}

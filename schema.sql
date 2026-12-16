@@ -15,6 +15,19 @@ CREATE TABLE IF NOT EXISTS usuarios (
     UNIQUE KEY uq_usuarios_email (email)
 );
 
+CREATE TABLE IF NOT EXISTS categorias (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    nome VARCHAR(80) NOT NULL,
+    nome_normalizado VARCHAR(320) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_categorias_nome_normalizado (nome_normalizado)
+);
+
+INSERT IGNORE INTO categorias (nome, nome_normalizado) VALUES
+    ('Esporte', 'esporte'),
+    ('Dança', 'danca'),
+    ('Musical', 'musical');
+
 CREATE TABLE IF NOT EXISTS clubes (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     nome VARCHAR(120) NOT NULL,
@@ -22,6 +35,7 @@ CREATE TABLE IF NOT EXISTS clubes (
     categoria VARCHAR(80) NOT NULL,
     local VARCHAR(180) NOT NULL,
     horarios VARCHAR(180) NOT NULL,
+    dias_reuniao VARCHAR(64) NOT NULL DEFAULT '',
     imagem_dados LONGBLOB NULL,
     imagem_mimetype VARCHAR(32) NULL,
     responsavel_id INT UNSIGNED NOT NULL,
@@ -54,11 +68,16 @@ CREATE TABLE IF NOT EXISTS eventos (
     descricao TEXT NOT NULL,
     data_hora DATETIME NOT NULL,
     local VARCHAR(180) NOT NULL,
-    clube_id INT UNSIGNED NOT NULL,
+    organizacao VARCHAR(180) NULL,
+    responsavel_id INT UNSIGNED NOT NULL,
+    clube_id INT UNSIGNED NULL,
     criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_eventos_data_hora (data_hora),
     KEY idx_eventos_clube (clube_id),
+    CONSTRAINT fk_eventos_responsavel
+        FOREIGN KEY (responsavel_id) REFERENCES usuarios (id)
+        ON DELETE CASCADE,
     CONSTRAINT fk_eventos_clube
         FOREIGN KEY (clube_id) REFERENCES clubes (id)
         ON DELETE CASCADE

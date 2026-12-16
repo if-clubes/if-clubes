@@ -164,7 +164,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .account-delete-confirm input { width: auto; min-height: auto; margin-top: 4px; }
 .form-stack { display: grid; gap: 16px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.meeting-days { min-width: 0; margin: 0; padding: 14px; border: 1px solid #cbd8cc; border-radius: 5px; }
+.meeting-days legend { padding: 0 5px; color: var(--ink-700); font-size: 13px; font-weight: 700; }
+.meeting-days > p { margin: 0 0 10px; color: var(--ink-500); font-size: 13px; }
+.meeting-days__options { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.meeting-days__options label { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-700); font-size: 13px; }
+.meeting-days__options input { width: auto; min-height: auto; margin: 0; }
 .field { min-width: 0; display: grid; gap: 6px; }
+.field[hidden] { display: none; }
 .field--wide { grid-column: 1 / -1; }
 .field label, .filter-bar label { color: var(--ink-700); font-size: 13px; font-weight: 700; }
 .field input, .field select, .field textarea, .filter-bar input, .filter-bar select { width: 100%; min-height: 45px; padding: 10px 12px; border: 1px solid #cbd8cc; border-radius: 5px; background: #fff; color: var(--ink-900); }
@@ -172,6 +179,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .field input::placeholder, .field textarea::placeholder, .filter-bar input::placeholder { color: #8a978e; }
 .field input[type="file"], .feed-composer input[type="file"] { min-height: auto; padding: 9px; }
 .form-image-preview { width: min(100%, 360px); max-height: 220px; border-radius: 5px; object-fit: cover; }
+.image-preview { width: min(100%, 440px); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.image-preview img { width: 100%; max-height: 260px; border-radius: 4px; object-fit: contain; }
+.image-preview span { color: var(--ink-500); font-size: 12px; }
+.image-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.image-actions [hidden] { display: none; }
 .form-footnote { margin: 16px 0 0; color: var(--ink-500); font-size: 14px; }
 
 .auth-layout { width: min(850px, 100%); display: grid; grid-template-columns: .82fr 1.18fr; overflow: hidden; margin: 22px auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }

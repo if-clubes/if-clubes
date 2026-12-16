@@ -11,12 +11,26 @@ PNG_IMAGE = b"\x89PNG\r\n\x1a\nexample image data"
 class FakeCursor:
     def __init__(self):
         self.result = None
+        self.rows = None
         self.statements = []
+        self.categories = {
+            "esporte": "Esporte",
+            "danca": "Dança",
+            "musical": "Musical",
+        }
 
     def execute(self, statement, parameters=()):
         self.statements.append((statement, parameters))
         normalized_statement = " ".join(statement.lower().split())
-        if normalized_statement.startswith("select id from clubes"):
+        if normalized_statement.startswith("select nome from categorias order by nome"):
+            self.rows = [{"nome": name} for name in self.categories.values()]
+        elif normalized_statement.startswith("insert ignore into categorias"):
+            self.categories.setdefault(parameters[1], parameters[0])
+            self.result = None
+        elif normalized_statement.startswith("select nome from categorias where"):
+            category_name = self.categories.get(parameters[0])
+            self.result = {"nome": category_name} if category_name else None
+        elif normalized_statement.startswith("select id from clubes"):
             self.result = (3,)
         elif normalized_statement.startswith("select id from usuarios"):
             self.result = (5,)
@@ -29,6 +43,11 @@ class FakeCursor:
         result = self.result
         self.result = None
         return result
+
+    def fetchall(self):
+        rows = self.rows
+        self.rows = None
+        return rows
 
     def close(self):
         pass
@@ -60,6 +79,17 @@ class ImageUploadTests(unittest.TestCase):
             session["usuario_id"] = 5
             session["tipo"] = "responsavel"
 
+    def test_club_form_shows_default_and_custom_category_options(self):
+        connection = FakeConnection()
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.get("/clubes/novo")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Esporte", response.data)
+        self.assertIn("Dança".encode(), response.data)
+        self.assertIn(b"Musical", response.data)
+        self.assertIn(b"Criar categoria", response.data)
+
     def test_responsible_can_create_club_with_image(self):
         connection = FakeConnection()
         with patch.object(app_module, "get_db_connection", return_value=connection):
@@ -68,9 +98,10 @@ class ImageUploadTests(unittest.TestCase):
                 data={
                     "nome": "Clube de ciência",
                     "descricao": "Experimentos e ciência.",
-                    "categoria": "Ciência",
+                    "categoria": "Esporte",
                     "local": "Laboratório",
                     "horarios": "14:00",
+                    "dias_reuniao": ["segunda", "quarta"],
                     "imagem": (io.BytesIO(PNG_IMAGE), "clube.png"),
                 },
             )
@@ -82,8 +113,71 @@ class ImageUploadTests(unittest.TestCase):
             if statement.lstrip().lower().startswith("insert into clubes")
         )
         self.assertIn("imagem_dados", insert[0])
-        self.assertEqual(insert[1][6:], (PNG_IMAGE, "image/png"))
+        self.assertEqual(insert[1][7:], (PNG_IMAGE, "image/png"))
+        self.assertEqual(insert[1][5], "segunda,quarta")
         self.assertTrue(connection.committed)
+
+    def test_new_category_is_saved_and_reuses_existing_spelling(self):
+        connection = FakeConnection()
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post(
+                "/clubes/novo",
+                data={
+                    "nome": "Clube de dança",
+                    "descricao": "Atividades de dança.",
+                    "categoria": app_module.CREATE_CATEGORY_VALUE,
+                    "nova_categoria": "  dAnÇa ",
+                    "local": "Auditório",
+                    "horarios": "14:00",
+                    "dias_reuniao": ["terca"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        insert = next(
+            (statement, parameters)
+            for statement, parameters in connection.fake_cursor.statements
+            if statement.lstrip().lower().startswith("insert into clubes")
+        )
+        self.assertEqual(insert[1][2], "Dança")
+        self.assertEqual(connection.fake_cursor.categories["danca"], "Dança")
+
+    def test_new_category_is_available_for_later_clubs(self):
+        connection = FakeConnection()
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post(
+                "/clubes/novo",
+                data={
+                    "nome": "Clube de tecnologia",
+                    "descricao": "Atividades de tecnologia.",
+                    "categoria": app_module.CREATE_CATEGORY_VALUE,
+                    "nova_categoria": "Tecnologia",
+                    "local": "Laboratório",
+                    "horarios": "14:00",
+                    "dias_reuniao": ["sexta"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(connection.fake_cursor.categories["tecnologia"], "Tecnologia")
+
+    def test_club_creation_requires_at_least_one_meeting_day(self):
+        connection = FakeConnection()
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post(
+                "/clubes/novo",
+                data={
+                    "nome": "Clube sem dia",
+                    "descricao": "Descrição.",
+                    "categoria": "Esporte",
+                    "local": "Laboratório",
+                    "horarios": "14:00",
+                },
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Selecione ao menos um dia para as reuniões.".encode(), response.data)
+        self.assertFalse(connection.committed)
 
     def test_responsible_can_publish_image_without_text(self):
         connection = FakeConnection()

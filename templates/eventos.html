@@ -18,8 +18,11 @@
                     <div class="event-card__meta"><span class="tag tag--coral">{{ evento.data_hora.strftime('%d/%m/%Y') }}</span><span class="tag tag--gold">{{ evento.total_confirmados }} presenças</span></div>
                     <h2>{{ evento.nome }}</h2>
                     <p class="event-card__description">{{ evento.descricao }}</p>
-                    <p class="event-card__facts"><span>Clube: {{ evento.clube }}</span><span>Horário: {{ evento.data_hora.strftime('%H:%M') }}</span><span>Local: {{ evento.local }}</span></p>
+                    <p class="event-card__facts"><span>Organização: {{ evento.organizacao }}</span><span>Horário: {{ evento.data_hora.strftime('%H:%M') }}</span><span>Local: {{ evento.local }}</span></p>
                     <div class="event-card__actions">
+                        {% if session.get('tipo') == 'administrador' or session.get('usuario_id') == evento.responsavel_id %}
+                            <form action="{{ url_for('delete_event', event_id=evento.id) }}" method="post" onsubmit="return confirm('Excluir este evento e todas as presenças confirmadas?')"><button class="button--small button--coral" type="submit">Excluir evento</button></form>
+                        {% endif %}
                         {% if session.get('usuario_id') %}
                             {% if evento.usuario_confirmou %}<form action="{{ url_for('cancel_event_presence', event_id=evento.id) }}" method="post"><button class="button--small button--outline" type="submit">Cancelar presença</button></form>
                             {% else %}<form action="{{ url_for('confirm_event_presence', event_id=evento.id) }}" method="post"><button class="button--small" type="submit">Confirmar presença</button></form>{% endif %}

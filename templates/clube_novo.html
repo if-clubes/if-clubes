@@ -10,15 +10,37 @@
             <form class="form-grid" action="{{ url_for('edit_club', club_id=clube_id) if clube_id else url_for('create_club') }}" method="post" enctype="multipart/form-data">
                 <div class="field field--wide"><label for="nome">Nome do clube</label><input id="nome" name="nome" type="text" maxlength="120" value="{{ nome }}" required></div>
                 <div class="field field--wide"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="5000" required>{{ descricao }}</textarea></div>
-                <div class="field"><label for="categoria">Categoria</label><input id="categoria" name="categoria" type="text" maxlength="80" value="{{ categoria }}" required></div>
+                <div class="field">
+                    <label for="categoria">Categoria</label>
+                    <select id="categoria" name="categoria" required>
+                        <option value="" disabled {% if not categoria %}selected{% endif %}>Selecione uma categoria</option>
+                        {% for opcao_categoria in categorias %}
+                            <option value="{{ opcao_categoria }}" {% if opcao_categoria == categoria %}selected{% endif %}>{{ opcao_categoria }}</option>
+                        {% endfor %}
+                        <option value="__criar_categoria__" {% if categoria == '__criar_categoria__' %}selected{% endif %}>Criar categoria</option>
+                    </select>
+                </div>
+                <div class="field" id="nova-categoria-field" {% if categoria != '__criar_categoria__' %}hidden{% endif %}>
+                    <label for="nova_categoria">Nome da nova categoria</label>
+                    <input id="nova_categoria" name="nova_categoria" type="text" maxlength="80" value="{{ nova_categoria }}" {% if categoria == '__criar_categoria__' %}required{% endif %} placeholder="Ex.: Tecnologia">
+                </div>
                 <div class="field"><label for="local">Local dos encontros</label><input id="local" name="local" type="text" maxlength="180" value="{{ local }}" required></div>
                 <div class="field field--wide">
                     <label for="imagem">Imagem do clube <span class="form-footnote">(PNG, JPEG, GIF ou WebP; até 5 MB)</span></label>
-                    <input id="imagem" name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
-                    {% if clube_id and tem_imagem %}
-                        <img class="form-image-preview" src="{{ url_for('club_image', club_id=clube_id) }}" alt="Imagem atual do clube">
-                        <label class="account-delete-confirm"><input name="remover_imagem" type="checkbox" value="sim">Remover imagem atual</label>
-                    {% endif %}
+                    <div class="image-preview" id="image-preview" {% if not (clube_id and tem_imagem) %}hidden{% endif %}>
+                        <img id="image-preview-image" src="{{ url_for('club_image', club_id=clube_id) if clube_id and tem_imagem else '' }}" alt="Prévia da imagem do clube">
+                        <span id="image-preview-caption">{% if clube_id and tem_imagem %}Imagem atual{% else %}Prévia da imagem selecionada{% endif %}</span>
+                    </div>
+                    <input id="imagem" name="imagem" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-describedby="image-help image-status">
+                    <span class="form-footnote" id="image-help">Selecione uma imagem para adicionar ou trocar a imagem atual.</span>
+                    <div class="image-actions">
+                        {% if clube_id and tem_imagem %}
+                            <label class="account-delete-confirm" id="remove-current-image-label"><input id="remover-imagem" name="remover_imagem" type="checkbox" value="sim">Remover imagem atual</label>
+                        {% endif %}
+                        <button class="button button--small button--quiet" id="cancel-image-change" type="button" hidden>Cancelar troca</button>
+                        <button class="button button--small button--quiet" id="restore-current-image" type="button" hidden>Manter imagem atual</button>
+                    </div>
+                    <span class="form-footnote" id="image-status" role="status" aria-live="polite">{% if clube_id and tem_imagem %}Imagem atual do clube.{% else %}Nenhuma imagem selecionada.{% endif %}</span>
                 </div>
                 {% if session.get('tipo') == 'administrador' and not clube_id %}
                     <div class="field">
@@ -30,9 +52,132 @@
                         </select>
                     </div>
                 {% endif %}
-                <div class="field field--wide"><label for="horarios">Horários dos encontros</label><input id="horarios" name="horarios" type="time" maxlength="180" value="{{ horarios }}" required></div>
+                <fieldset class="meeting-days field--wide">
+                    <legend>Dias das reuniões</legend>
+                    <p id="meeting-days-help">Selecione um ou mais dias da semana.</p>
+                    <div class="meeting-days__options" aria-describedby="meeting-days-help">
+                        {% for codigo_dia, nome_dia in dias_da_semana %}
+                            <label><input name="dias_reuniao" type="checkbox" value="{{ codigo_dia }}" {% if codigo_dia in dias_selecionados %}checked{% endif %}><span>{{ nome_dia }}</span></label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <div class="field field--wide"><label for="horarios">Horário das reuniões</label><input id="horarios" name="horarios" type="time" maxlength="180" value="{{ horarios }}" required></div>
                 <div class="form-actions field--wide"><button type="submit">{{ 'Salvar alterações' if clube_id else 'Salvar clube' }}</button><a class="button button--quiet" href="{{ url_for('list_clubs') }}">Cancelar</a></div>
             </form>
         </div>
     </section>
+    <script>
+        const categorySelect = document.getElementById("categoria");
+        const newCategoryField = document.getElementById("nova-categoria-field");
+        const newCategoryInput = document.getElementById("nova_categoria");
+        const imageInput = document.getElementById("imagem");
+        const imagePreview = document.getElementById("image-preview");
+        const imagePreviewImage = document.getElementById("image-preview-image");
+        const imagePreviewCaption = document.getElementById("image-preview-caption");
+        const imageStatus = document.getElementById("image-status");
+        const removeImageInput = document.getElementById("remover-imagem");
+        const removeCurrentImageLabel = document.getElementById("remove-current-image-label");
+        const cancelImageChangeButton = document.getElementById("cancel-image-change");
+        const restoreCurrentImageButton = document.getElementById("restore-current-image");
+        const currentImageUrl = imagePreviewImage.getAttribute("src");
+        const hasCurrentImage = Boolean(currentImageUrl);
+        const supportedImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+        let selectedImageUrl = null;
+
+        function updateNewCategoryField() {
+            const creatingCategory = categorySelect.value === "__criar_categoria__";
+            newCategoryField.hidden = !creatingCategory;
+            newCategoryInput.required = creatingCategory;
+            if (!creatingCategory) newCategoryInput.value = "";
+        }
+
+        function clearSelectedImage() {
+            imageInput.value = "";
+            if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
+            selectedImageUrl = null;
+        }
+
+        function rejectSelectedImage(message) {
+            clearSelectedImage();
+            restoreOriginalImagePreview();
+            cancelImageChangeButton.hidden = true;
+            if (removeCurrentImageLabel) {
+                removeCurrentImageLabel.hidden = false;
+            }
+            imageStatus.textContent = message;
+        }
+
+        function restoreOriginalImagePreview() {
+            if (hasCurrentImage && !removeImageInput.checked) {
+                imagePreviewImage.src = currentImageUrl;
+                imagePreviewCaption.textContent = "Imagem atual";
+                imagePreview.hidden = false;
+            } else {
+                imagePreview.hidden = true;
+            }
+        }
+
+        imageInput.addEventListener("change", function () {
+            const image = imageInput.files[0];
+            if (!image) return;
+
+            if (image.type && !supportedImageTypes.includes(image.type)) {
+                rejectSelectedImage("Formato não suportado. Escolha PNG, JPEG, GIF ou WebP.");
+                return;
+            }
+            if (image.size > 5 * 1024 * 1024) {
+                rejectSelectedImage("A imagem deve ter no máximo 5 MB.");
+                return;
+            }
+
+            if (removeImageInput) removeImageInput.checked = false;
+            if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
+            selectedImageUrl = URL.createObjectURL(image);
+            imagePreviewImage.src = selectedImageUrl;
+            imagePreviewCaption.textContent = "Prévia da nova imagem";
+            imagePreview.hidden = false;
+            cancelImageChangeButton.hidden = false;
+            restoreCurrentImageButton.hidden = true;
+            if (removeCurrentImageLabel) removeCurrentImageLabel.hidden = true;
+            imageStatus.textContent = hasCurrentImage
+                ? "A nova imagem substituirá a atual ao salvar."
+                : "A imagem será adicionada ao clube ao salvar.";
+        });
+
+        if (removeImageInput) {
+            removeImageInput.addEventListener("change", function () {
+                clearSelectedImage();
+                if (removeImageInput.checked) {
+                    imagePreview.hidden = true;
+                    cancelImageChangeButton.hidden = true;
+                    restoreCurrentImageButton.hidden = false;
+                    imageStatus.textContent = "A imagem será removida ao salvar.";
+                } else {
+                    restoreOriginalImagePreview();
+                    restoreCurrentImageButton.hidden = true;
+                    imageStatus.textContent = "A imagem atual será mantida.";
+                }
+            });
+        }
+
+        cancelImageChangeButton.addEventListener("click", function () {
+            clearSelectedImage();
+            restoreOriginalImagePreview();
+            cancelImageChangeButton.hidden = true;
+            if (removeCurrentImageLabel) removeCurrentImageLabel.hidden = false;
+            imageStatus.textContent = hasCurrentImage
+                ? "Imagem atual do clube."
+                : "Nenhuma imagem selecionada.";
+        });
+
+        restoreCurrentImageButton.addEventListener("click", function () {
+            removeImageInput.checked = false;
+            restoreOriginalImagePreview();
+            restoreCurrentImageButton.hidden = true;
+            imageStatus.textContent = "A imagem atual será mantida.";
+        });
+
+        categorySelect.addEventListener("change", updateNewCategoryField);
+        updateNewCategoryField();
+    </script>
 {% endblock %}

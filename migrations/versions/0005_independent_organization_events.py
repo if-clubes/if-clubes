@@ -5,7 +5,7 @@ from alembic import op
 from sqlalchemy.dialects.mysql import INTEGER
 
 
-revision = "0005_independent_organization_events"
+revision = "0005_independent_org_events"
 down_revision = "0004_club_meeting_days"
 branch_labels = None
 depends_on = None

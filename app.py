@@ -1725,8 +1725,23 @@ def admin_delete_user(user_id):
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
-        cursor.execute("DELETE FROM usuarios WHERE id = %s", (user_id,))
+        cursor.execute(
+            "DELETE FROM usuarios WHERE id = %s AND tipo <> %s",
+            (user_id, "administrador"),
+        )
         if cursor.rowcount == 0:
+            cursor.execute(
+                "SELECT tipo FROM usuarios WHERE id = %s",
+                (user_id,),
+            )
+            target_user = cursor.fetchone()
+            if target_user is not None and target_user[0] == "administrador":
+                return redirect(
+                    url_for(
+                        "admin_dashboard",
+                        erro="Não é possível excluir outro administrador.",
+                    )
+                )
             return redirect(url_for("admin_dashboard", erro="Usuário não encontrado."))
         connection.commit()
         return redirect(url_for("admin_dashboard", sucesso="Usuário excluído."))

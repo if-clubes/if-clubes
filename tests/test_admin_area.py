@@ -11,6 +11,7 @@ class AdminCursor:
         self.result = None
         self.rowcount = 1
         self.updated = False
+        self.deleted = False
         self.statements = []
 
     def execute(self, statement, parameters=()):
@@ -22,6 +23,9 @@ class AdminCursor:
             self.result = [(value,) for value in parameters]
         elif normalized.startswith("update usuarios set tipo = %s"):
             self.updated = True
+        elif normalized.startswith("delete from usuarios where id = %s and tipo <> %s"):
+            self.deleted = self.target_type != "administrador"
+            self.rowcount = 1 if self.deleted else 0
         elif normalized.startswith("update clubes set responsavel_id"):
             self.updated = True
         elif normalized.startswith("delete from responsaveis_clubes"):
@@ -127,6 +131,37 @@ class AdminAreaTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertTrue(connection.fake_cursor.updated)
+        self.assertTrue(connection.committed)
+
+    def test_admin_cannot_delete_another_administrator(self):
+        with self.client.session_transaction() as session:
+            session["usuario_id"] = 12
+            session["tipo"] = "administrador"
+
+        connection = AdminConnection(target_type="administrador")
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post("/admin/usuarios/34/excluir")
+
+        query = parse_qs(urlparse(response.location).query)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            query["erro"],
+            ["Não é possível excluir outro administrador."],
+        )
+        self.assertFalse(connection.fake_cursor.deleted)
+        self.assertFalse(connection.committed)
+
+    def test_admin_can_delete_non_administrator(self):
+        with self.client.session_transaction() as session:
+            session["usuario_id"] = 12
+            session["tipo"] = "administrador"
+
+        connection = AdminConnection(target_type="aluno")
+        with patch.object(app_module, "get_db_connection", return_value=connection):
+            response = self.client.post("/admin/usuarios/34/excluir")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(connection.fake_cursor.deleted)
         self.assertTrue(connection.committed)
 
     def test_admin_can_assign_multiple_club_responsibles(self):

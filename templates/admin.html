@@ -35,12 +35,14 @@
                             {% endif %}
                         </td>
                         <td data-label="Ações">
-                            {% if usuario.id != session.get('usuario_id') %}
+                            {% if usuario.id != session.get('usuario_id') and usuario.tipo != 'administrador' %}
                                 <form action="{{ url_for('admin_delete_user', user_id=usuario.id) }}" method="post" onsubmit="return confirm('Excluir este usuário? Seus dados relacionados também serão removidos.')">
                                     <button class="button--small button--coral" type="submit">Excluir</button>
                                 </form>
-                            {% else %}
+                            {% elif usuario.id == session.get('usuario_id') %}
                                 <span class="muted-text">Conta atual</span>
+                            {% else %}
+                                <span class="muted-text">Conta administrativa protegida</span>
                             {% endif %}
                         </td>
                     </tr>
